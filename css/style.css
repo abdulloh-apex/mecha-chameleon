@@ -165,7 +165,7 @@ button:focus-visible, a:focus-visible, label:focus-within { outline: 3px solid v
   box-shadow: 0 4px 0 var(--ink); display: none; text-align: center;
 }
 .tip.show { display: block; animation: rise 0.3s ease-out; }
-body.painting .tip { bottom: calc(var(--pbh, 140px) + 12px); top: auto; }
+body.painting .tip { bottom: calc(var(--pbh, 140px) + 86px); top: auto; }
 @keyframes rise { from { transform: translate(-50%, 10px); opacity: 0; } }
 .actions { position: absolute; right: calc(16px + var(--sar)); bottom: calc(16px + var(--sab)); display: flex; flex-direction: column; align-items: flex-end; gap: 12px; }
 .act-row { display: flex; align-items: flex-end; gap: 10px; }
@@ -235,9 +235,13 @@ body.painting .tip { bottom: calc(var(--pbh, 140px) + 12px); top: auto; }
 #recent { padding-right: 8px; border-right: 2px dashed #c9c6d6; }
 .sw-btn { width: 32px; height: 32px; border-radius: 50%; border: 2.5px solid var(--ink); padding: 0; flex: none; }
 .sw-btn.sel { box-shadow: 0 0 0 3px var(--paper), 0 0 0 5.5px var(--ink); }
-.poses { position: absolute; right: calc(12px + var(--sar)); top: calc(70px + var(--sat)); display: flex; flex-direction: column; gap: 6px; }
-.pose { border: var(--line); border-radius: 14px; background: var(--paper); box-shadow: 0 3px 0 var(--ink); padding: 6px 10px; font: 700 13px var(--body); display: flex; align-items: center; gap: 6px; min-width: 88px; }
-.pose svg { width: 22px; height: 22px; fill: var(--ink); }
+.poses {
+  position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--pbh, 140px) + 10px); width: min(760px, 100vw);
+  display: flex; gap: 6px; overflow-x: auto; padding: 4px 12px 6px; scrollbar-width: none;
+}
+.poses::-webkit-scrollbar { display: none; }
+.pose { flex: none; border: var(--line); border-radius: 14px; background: var(--paper); box-shadow: 0 3px 0 var(--ink); padding: 3px 6px 4px; font: 700 11px var(--body); display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 62px; }
+.pose img { width: 40px; height: 40px; display: block; pointer-events: none; }
 .pose.sel { background: var(--sky); }
 
 /* ---------- announcements ---------- */
@@ -288,8 +292,10 @@ body.painting .tip { bottom: calc(var(--pbh, 140px) + 12px); top: auto; }
   .act { width: 54px; height: 54px; } .act.big { width: 68px; height: 68px; }
   #paintbar .pb { padding: 6px 10px calc(6px + var(--sab)); gap: 6px; }
   .tool { min-width: 46px; padding: 2px 6px; }
-  .poses { top: calc(10px + var(--sat)); }
-  .pose { padding: 4px 8px; min-width: 76px; }
+  #paintbar .poses { left: auto; right: calc(8px + var(--sar)); transform: none; top: calc(66px + var(--sat)); bottom: auto; width: auto; display: grid; grid-template-columns: repeat(4, 44px); gap: 5px; overflow: visible; padding: 0; }
+  .pose { min-width: 0; width: 44px; height: 44px; padding: 3px; font-size: 0; gap: 0; justify-content: center; }
+  .pose img { width: 32px; height: 32px; }
+  body.painting .tip { top: calc(66px + var(--sat)); bottom: auto; left: calc(14px + var(--sal)); transform: none; max-width: 32vw; font-size: 12px; text-align: left; animation: none; }
 }
 @media (max-width: 560px) {
   .menu-main { left: 16px; right: 16px; width: auto; top: calc(78px + var(--sat)); justify-content: flex-end; }

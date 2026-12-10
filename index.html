@@ -44,7 +44,7 @@
         </button>
         <button class="mode seek" data-mode="seek">
           <span class="mode-title">Seek</span>
-          <span class="mode-sub">Find every chameleon before time runs out</span>
+          <span class="mode-sub">Find every painted hider before time runs out</span>
         </button>
       </div>
       <div class="stage-head">Pick a room</div>
@@ -99,9 +99,9 @@
           <button class="tool snap" id="btnSnap"><svg viewBox="0 0 24 24"><path d="M9 4l-1.5 2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.5L15 4zm3 4.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9z"/></svg><span>Snap</span><i id="snapLeft">2</i></button>
         </div>
         <div class="seg sizes" id="sizes">
-          <button data-size="0.07" aria-label="Small brush"><i style="--d:8px"></i></button>
-          <button data-size="0.13" class="sel" aria-label="Medium brush"><i style="--d:14px"></i></button>
-          <button data-size="0.24" aria-label="Large brush"><i style="--d:20px"></i></button>
+          <button data-size="0.05" aria-label="Small brush"><i style="--d:8px"></i></button>
+          <button data-size="0.1" class="sel" aria-label="Medium brush"><i style="--d:14px"></i></button>
+          <button data-size="0.2" aria-label="Large brush"><i style="--d:20px"></i></button>
         </div>
         <button class="tool" id="btnUndo"><svg viewBox="0 0 24 24"><path d="M9 5L3 10.5 9 16v-3.6c4.2 0 7.3 1.1 9.5 4.6-.8-4.6-3.6-8.7-9.5-9.3z"/></svg><span>Undo</span></button>
         <button class="done" id="btnDone">Done</button>
@@ -146,8 +146,8 @@
     <div class="panel wide">
       <h2>How to play</h2>
       <div class="how-grid">
-        <div><h3>Hide</h3><p>You start as a plain white chameleon. Find a spot, tap Paint, grab colors from the room with the dropper and brush them onto your body. The camo meter shows how well you blend in from where your camera is.</p><p>When the seekers wake up, hold still. They notice anything that moves or stands out, and a curious seeker comes closer. Survive until the timer ends.</p></div>
-        <div><h3>Seek</h3><p>The bots have painted themselves into the room. Walk around and tap anything that looks a little off. A wrong tap costs you 3 seconds. Scan pulses a hint around you.</p><h3>Controls</h3><p>Move with WASD or the stick on the left. Drag to look around, scroll or pinch to zoom. Space jumps, E opens paint, Q changes pose.</p></div>
+        <div><h3>Hide</h3><p>You start as a plain white figure. Find a spot, tap Paint, grab colors from the room with the dropper and brush them onto your body. The camo meter shows how well you blend in from where your camera is.</p><p>When the seekers wake up, hold still. They notice anything that moves or stands out, and a curious seeker comes closer. Survive until the timer ends.</p></div>
+        <div><h3>Seek</h3><p>The bots have painted themselves into the room. Walk around and tap anything that looks a little off. A wrong tap costs you 3 seconds. Scan pulses a hint around you.</p><h3>Controls</h3><p>Move with WASD or the stick on the left. Drag to look around, scroll or pinch to zoom. Space jumps, E opens paint, Q changes pose. Walking makes you stand up again.</p></div>
       </div>
       <button class="btn primary" data-close>Got it</button>
     </div>

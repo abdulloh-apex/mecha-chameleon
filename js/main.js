@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Stage, STAGES, sampleHit } from './stages.js';
-import { Chameleon, POSES, POSE_ORDER, noise3 } from './chameleon.js';
+import { Figure, POSES, POSE_ORDER, noise3, poseThumbnails } from './figure.js';
 import { Vision } from './camo.js';
 import { Seeker } from './seekers.js';
 import { BotHider, BOT_NAMES } from './bots.js';
@@ -65,7 +65,7 @@ const raycaster = new THREE.Raycaster();
 const G = {
   state: 'loading', mode: 'hide', stageIdx: 0, stage: null,
   player: null, robot: null, bots: [], seekers: [], hiders: [],
-  phaseT: 0, painting: false, tool: 'brush', brush: 0.13, color: [87, 212, 104],
+  phaseT: 0, painting: false, tool: 'brush', brush: 0.1, color: [87, 212, 104],
   undo: [], snaps: 2, paused: false, clock: 0, stats: {}, showcase: null, menuSeeker: null,
   vision, fx, rand: rng(Date.now() & 0xffff),
 };
@@ -218,6 +218,7 @@ function processVision(budget) {
 
 // ---------------------------------------------------------------- menu
 let menuPattern = 0, menuT = 0;
+const MENU_POSES = ['cheer', 'point', 'star', 'oops', 'facepalm', 'stand'];
 function buildLogo() {
   const word = 'Chameleon'; const el = $('logoWord'); el.innerHTML = '';
   [...word].forEach((ch, i) => {
@@ -248,9 +249,10 @@ function renderStages() {
 function setupShowcase() {
   clearEntities();
   const st = G.stage;
-  const c = new Chameleon({ name: 'Showcase' });
+  const c = new Figure({ name: 'Showcase' });
   c.root.position.set(st.def.spawn.x, 0, st.def.spawn.z);
-  c.root.rotation.y = 0.5; c.root.scale.setScalar(1.25);
+  c.root.rotation.y = 0.5; c.root.scale.setScalar(1.2);
+  c.setPose('cheer');
   scene.add(c.root); G.showcase = c;
   const s = new Seeker({ controlled: true });
   s.pos.set(st.def.spawn.x - 2.2, 0, st.def.spawn.z - 1.6); s.yaw = 0.6; s.setEye('calm'); s.cone.visible = false;
@@ -263,17 +265,12 @@ function paintShowcase() {
   const c = G.showcase; if (!c) return;
   const pal = STAGES[G.stageIdx].swatch.map(hexToRgb);
   const k = menuPattern % 4; const a = pal[menuPattern % pal.length], b = pal[(menuPattern + 2) % pal.length], d = pal[(menuPattern + 3) % pal.length];
-  const green = [87, 212, 104], lime = [205, 245, 120], deep = [32, 150, 92];
   c.paintFunction((x, y, z, out) => {
     let col;
-    if (k === 0) {
-      // classic chameleon: green with a pale belly and darker blotches
-      const t = clamp((y - 0.25) / 0.6, 0, 1);
-      col = [0, 1, 2].map(i => lime[i] + (green[i] - lime[i]) * t);
-      if (noise3(x * 8, y * 8, z * 8) > 0.66) col = deep;
-    } else if (k === 1) { col = Math.floor((z + 2) * 7) % 2 ? a : d; }
-    else if (k === 2) { col = noise3(x * 9, y * 9, z * 9) > 0.58 ? b : a; }
-    else { const t = clamp((z + 1.0) / 1.7, 0, 1); col = [0, 1, 2].map(i => a[i] + (b[i] - a[i]) * t); }
+    if (k === 0) { const n = noise3(x * 7 + 3, y * 7, z * 7); col = n > 0.62 ? b : n > 0.42 ? a : d; }
+    else if (k === 1) { col = Math.floor((y + 2) * 9) % 2 ? a : d; }
+    else if (k === 2) { col = x > 0 ? a : b; }
+    else { const t = clamp(y / 1.2, 0, 1); col = [0, 1, 2].map(i => b[i] + (a[i] - b[i]) * t); }
     out[0] = col[0]; out[1] = col[1]; out[2] = col[2];
   });
   fx.burstAt(c.root.position.clone().add(new THREE.Vector3(0, 0.6, 0)), a, 14);
@@ -297,7 +294,10 @@ function showMenu() {
 function updateMenu(dt) {
   const c = G.showcase; if (!c) return;
   menuT += dt;
-  if (menuT > 3) { menuT = 0; menuPattern++; paintShowcase(); sound.play('dab'); }
+  if (menuT > 3) {
+    menuT = 0; menuPattern++; paintShowcase(); sound.play('dab');
+    c.setPose(MENU_POSES[menuPattern % MENU_POSES.length]);
+  }
   c.update(dt, {});
   // face the camera in a three-quarter view, swaying gently
   c.root.rotation.y = cam.yaw - 0.75 + Math.sin(G.clock * 0.6) * 0.45;
@@ -310,7 +310,7 @@ function updateMenu(dt) {
   const W = window.innerWidth, H = window.innerHeight; const narrow = W < 560;
   const dist = narrow ? 6.4 : 5.0;
   const focus = c.root.position.clone().add(new THREE.Vector3(0, narrow ? -0.75 : 0.65, 0));
-  // put the chameleon in the middle of the space the menu leaves free
+  // put the figure in the middle of the space the menu leaves free
   const menuRight = narrow ? 0 : $('menu').querySelector('.menu-main').getBoundingClientRect().right;
   const targetX = narrow ? W / 2 : (menuRight + W) / 2;
   const ndc = targetX / W * 2 - 1;
@@ -337,7 +337,7 @@ function startRound(mode) {
   const spawn = def.spawn; const dock = def.dock;
 
   if (mode === 'hide') {
-    const p = new Chameleon({ name: 'You', isPlayer: true });
+    const p = new Figure({ name: 'You', isPlayer: true });
     p.uid = uid++; p.root.position.set(spawn.x, 0, spawn.z); p.root.rotation.y = Math.PI;
     p.vel = new THREE.Vector3(); p.onGround = true; p.lastMove = 0;
     scene.add(p.root); G.player = p; G.hiders = [p];
@@ -407,16 +407,17 @@ function updatePlayer(dt) {
   const fwdX = -Math.sin(cam.yaw), fwdZ = -Math.cos(cam.yaw);
   const rX = Math.cos(cam.yaw), rZ = -Math.sin(cam.yaw);
   _move.set(fwdX * -my + rX * mx, 0, fwdZ * -my + rZ * mx);
-  const speedMul = p.pose === 'flat' ? 0.55 : p.pose === 'ball' ? 0.75 : p.pose === 'wall' ? 0.5 : 1;
-  const sp = 3.7 * speedMul;
+  // walking always gets you back on your feet
+  if (_move.lengthSq() > 0.01 && !p.standing && p.onGround) p.setPose('stand');
+  const sp = 3.7;
   const acc = 1 - Math.exp(-dt * 14);
   p.vel.x += (_move.x * sp - p.vel.x) * acc; p.vel.z += (_move.z * sp - p.vel.z) * acc;
   const before = root.position.clone();
   root.position.x += p.vel.x * dt; root.position.z += p.vel.z * dt;
-  st.resolve(root.position, 0.34, p.height);
+  st.resolve(root.position, p.radius, p.height);
   p.vel.y -= 24 * dt;
   root.position.y += p.vel.y * dt;
-  const ground = st.groundAt(root.position.x, root.position.z, 0.34, Math.max(root.position.y, before.y));
+  const ground = st.groundAt(root.position.x, root.position.z, 0.3, Math.max(root.position.y, before.y));
   if (root.position.y <= ground) { root.position.y = ground; p.vel.y = 0; p.onGround = true; } else p.onGround = false;
   const moved = Math.hypot(root.position.x - before.x, root.position.z - before.z) + Math.abs(root.position.y - before.y);
   const moving = _move.lengthSq() > 0.01 && moved > 0.002;
@@ -439,7 +440,7 @@ function jump() {
 function cyclePose(name) {
   const p = G.player; if (!p || p.caught) return;
   const next = name || POSE_ORDER[(POSE_ORDER.indexOf(p.pose) + 1) % POSE_ORDER.length];
-  if (next === p.pose) return;
+  if (next === p.pose || !POSES[next]) return;
   p.setPose(next); p.lastMove = G.clock; sound.play('pose');
   renderPoses();
   screenPop(window.innerWidth / 2, window.innerHeight * 0.62, 'float', POSES[next].label, 900);
@@ -493,18 +494,13 @@ function renderColors() {
   mk($('recent'), save.recent); mk($('presets'), PRESETS);
   $('snapLeft').textContent = G.snaps; $('btnSnap').disabled = G.snaps <= 0;
 }
+let poseThumbs = null;
 function renderPoses() {
   const box = $('poses'); box.innerHTML = '';
-  const icons = {
-    stand: '<svg viewBox="0 0 24 24"><ellipse cx="12" cy="11" rx="8" ry="6"/><rect x="6" y="15" width="3" height="6" rx="1.5"/><rect x="15" y="15" width="3" height="6" rx="1.5"/></svg>',
-    flat: '<svg viewBox="0 0 24 24"><ellipse cx="12" cy="17" rx="10" ry="3.5"/></svg>',
-    ball: '<svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/></svg>',
-    tall: '<svg viewBox="0 0 24 24"><ellipse cx="12" cy="10" rx="5" ry="8.5"/><rect x="9" y="17" width="6" height="4" rx="2"/></svg>',
-    wall: '<svg viewBox="0 0 24 24"><rect x="17" y="2" width="3" height="20" rx="1"/><ellipse cx="13" cy="12" rx="3" ry="8"/></svg>',
-  };
+  if (!poseThumbs) poseThumbs = poseThumbnails(renderer);
   for (const k of POSE_ORDER) {
     const b = document.createElement('button'); b.className = 'pose' + (G.player && G.player.pose === k ? ' sel' : '');
-    b.innerHTML = icons[k] + POSES[k].label;
+    b.innerHTML = `<img src="${poseThumbs[k]}" alt="">${POSES[k].label}`;
     b.addEventListener('click', () => cyclePose(k));
     box.appendChild(b);
   }
@@ -721,7 +717,7 @@ function endRound(win) {
     if (f === total) n = 2 + (left >= G.diff.seekTime * 0.4 ? 1 : 0);
     $('resTitle').textContent = f === total ? 'You found them all!' : 'Time is up';
     $('resSub').textContent = f === total ? 'Nothing gets past your eye.' : 'The rest are marked in the room. Can you see how they hid?';
-    list.push(['Chameleons found', `${f} of ${total}`]);
+    list.push(['Hiders found', `${f} of ${total}`]);
     list.push(['Time left', fmt(left)]);
     list.push(['Wrong taps', String(S.misses)]);
     if (f < total) for (const b of G.bots) if (!b.cham.caught) b.reveal = true;
@@ -850,7 +846,7 @@ function updateCount(dt) {
   const n = Math.ceil(G.phaseT);
   if (n !== G.countShown && n > 0) {
     G.countShown = n;
-    $('count').innerHTML = `<b>${n}</b><p>The chameleons are hiding. No peeking!</p>`;
+    $('count').innerHTML = `<b>${n}</b><p>The hiders are painting themselves. No peeking!</p>`;
     sound.play('tick');
   }
   G.robot.animate(dt);
@@ -859,7 +855,7 @@ function updateCount(dt) {
   if (G.phaseT <= 0) {
     $('count').classList.remove('show');
     G.state = 'seek'; G.phaseT = G.diff.seekTime;
-    $('phaseLabel').textContent = 'Find the chameleons';
+    $('phaseLabel').textContent = 'Find the hiders';
     $('crosshair').style.display = '';
     announce('Go find them!', isTouch ? 'Tap anything that looks a little off.' : 'Click anything that looks a little off.', 'sun');
     sound.play('go');
@@ -981,9 +977,25 @@ function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   step(G.paused ? 0 : dt);
 }
+let viewShift = 0, viewShiftX = 0;
 function step(dt) {
   input.update();
   update(dt);
+  // while painting, slide the picture up so you stay above the toolbar
+  const W = window.innerWidth, H = window.innerHeight;
+  let wantX = 0, wantY = 0;
+  if (G.painting) {
+    // centre the picture in the space the toolbar and pose picker leave free
+    const pb = document.querySelector('#paintbar .pb').getBoundingClientRect();
+    const po = $('poses').getBoundingClientRect();
+    const side = po.bottom < pb.top - 24;   // a grid beside the picture, not a row above the toolbar
+    const free = { l: 0, r: side ? po.left - 8 : W, t: 64, b: side ? pb.top : Math.min(pb.top, po.top) - 6 };
+    wantX = W / 2 - (free.l + free.r) / 2; wantY = H / 2 - (free.t + free.b) / 2;
+  }
+  const k = 1 - Math.exp(-Math.max(dt, 1 / 60) * 10);
+  viewShift += (wantY - viewShift) * k; viewShiftX += (wantX - viewShiftX) * k;
+  if (Math.abs(viewShift) > 0.5 || Math.abs(viewShiftX) > 0.5) camera.setViewOffset(W, H, viewShiftX, viewShift, W, H);
+  else if (camera.view && camera.view.enabled) camera.clearViewOffset();
   if (G.debugCam) { camera.position.copy(G.debugCam.pos); camera.lookAt(G.debugCam.look); }
   renderer.shadowMap.needsUpdate = true;
   renderer.render(scene, camera);

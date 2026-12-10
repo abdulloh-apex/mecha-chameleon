@@ -1,13 +1,13 @@
 // Bot chameleons: walk to a hiding spot, strike a pose, then paint themselves
 // to match what a seeker would see behind them.
 import * as THREE from 'three';
-import { Chameleon } from './chameleon.js';
+import { Figure } from './figure.js';
 
 export const BOT_NAMES = ['Mochi', 'Pickle', 'Kiwi', 'Zuzu', 'Taro', 'Bean', 'Pip', 'Noodle', 'Olive', 'Sprout'];
 
 export class BotHider {
   constructor({ name, seed, quality, stage, spot }) {
-    this.cham = new Chameleon({ name, seed });
+    this.cham = new Figure({ name, seed });
     this.cham.bot = this;
     this.name = name; this.quality = quality; this.stage = stage; this.spot = spot;
     this.state = 'walk'; this.path = []; this.hop = null; this.paintT = 0;
@@ -36,22 +36,20 @@ export class BotHider {
   }
 
   poseForSpot() {
-    const s = this.spot; const r = Math.random();
-    if (s.kind === 'wall') return r < 0.5 ? 'wall' : r < 0.8 ? 'ball' : 'stand';
-    if (s.kind === 'floor') return r < 0.7 ? 'flat' : 'ball';
-    return r < 0.55 ? 'ball' : 'flat';
+    const pick = (list) => list[Math.floor(Math.random() * list.length)];
+    const s = this.spot;
+    if (s.kind === 'wall') return pick(['stand', 'oops', 'facepalm', 'pray', 'sit', 'point', 'curl']);
+    if (s.kind === 'floor') return pick(['lie', 'lie', 'curl', 'sit', 'pray']);
+    return pick(['curl', 'sit', 'pray']);
   }
 
   settle() {
     const s = this.spot; const root = this.cham.root;
     root.position.set(s.x, s.y, s.z);
-    const pose = this.poseForSpot();
-    this.cham.setPose(pose);
-    if (s.against) {
-      const [ax, az] = s.against;
-      // face away from the surface; the wall pose climbs onto it instead
-      root.rotation.y = pose === 'wall' ? Math.atan2(ax, az) : Math.atan2(-ax, -az);
-    } else root.rotation.y = Math.random() * Math.PI * 2;
+    this.cham.setPose(this.poseForSpot());
+    // back to the surface, facing the room
+    if (s.against) root.rotation.y = Math.atan2(-s.against[0], -s.against[1]);
+    else root.rotation.y = Math.random() * Math.PI * 2;
   }
 
   // where a seeker would most likely look from
@@ -129,7 +127,7 @@ export class BotHider {
     this.settle();
     this.cham.update(1, { frozen: true });
     this.cham.applyColors(this.bake(game.vision, game.stage.group, game.hideFromCapture()));
-    this.state = 'hidden'; this.cham.eyesClosed = true;
+    this.state = 'hidden'; this.cham.eyesClosed = true; this.cham.fidgety = true;
   }
 
   finishNow(game) {

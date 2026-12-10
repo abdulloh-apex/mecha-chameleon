@@ -1,6 +1,7 @@
-// The chameleon: a cute character whose every body part carries its own
-// paintable texture. Painting works in 3D: a brush dab colors every texel
-// within a radius of the hit point, so strokes flow across seams and parts.
+// The hider: a smooth white figure with a round head and rounded limbs.
+// Every body part carries its own paintable texture. Painting works in 3D:
+// a brush dab colors every texel within a radius of the hit point, so
+// strokes flow across joints and parts.
 import * as THREE from 'three';
 
 const BASE = [240, 240, 238];
@@ -20,22 +21,6 @@ export function noise3(x, y, z) {
   const c = (dx, dy, dz) => hash3(xi + dx, yi + dy, zi + dz);
   return l(l(l(c(0, 0, 0), c(1, 0, 0), u), l(c(0, 1, 0), c(1, 1, 0), u), v),
     l(l(c(0, 0, 1), c(1, 0, 1), u), l(c(0, 1, 1), c(1, 1, 1), u), v), w);
-}
-
-function mergeGeos(list) {
-  const pos = [], nor = [], uv = [], idx = []; let off = 0;
-  for (const g of list) {
-    const p = g.attributes.position, n = g.attributes.normal, u = g.attributes.uv;
-    for (let i = 0; i < p.count; i++) { pos.push(p.getX(i), p.getY(i), p.getZ(i)); nor.push(n.getX(i), n.getY(i), n.getZ(i)); uv.push(u.getX(i), u.getY(i)); }
-    const ix = g.index; for (let i = 0; i < ix.count; i++) idx.push(ix.getX(i) + off);
-    off += p.count;
-  }
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  out.setIndex(idx);
-  return out;
 }
 
 // ---------- one paintable mesh ----------
@@ -149,44 +134,84 @@ class PaintPart {
 }
 
 // ---------- poses ----------
-// rig pivots around the body centre (y = 0.5); fz pushes the body forward
-// (the wall pose climbs onto the surface in front, belly against it)
-export const POSES = {
-  stand: { label: 'Stand', y: 0, fz: 0, pitch: 0, roll: 0, sx: 1, sy: 1, sz: 1, spread: 0.22, tuck: 1, head: 0, tail: 1, legF: 0, legB: 0, height: 0.95 },
-  flat: { label: 'Flat', y: -0.27, fz: 0, pitch: 0, roll: 0, sx: 1.32, sy: 0.46, sz: 1.12, spread: 1.25, tuck: 1, head: 0.1, tail: 1.05, legF: 0, legB: 0, height: 0.48 },
-  ball: { label: 'Ball', y: -0.05, fz: 0, pitch: 0.25, roll: 0, sx: 1.0, sy: 0.92, sz: 0.8, spread: 0.1, tuck: 0.35, head: 0.75, tail: 0.8, legF: 0, legB: 0, height: 0.82 },
-  tall: { label: 'Tall', y: 0.27, fz: 0, pitch: -1.05, roll: 0, sx: 0.95, sy: 1.05, sz: 1.05, spread: 0.35, tuck: 1, head: -0.7, tail: 1, legF: -0.3, legB: 1.0, height: 1.38 },
-  wall: { label: 'Wall', y: 0.42, fz: 0.2, pitch: -Math.PI / 2, roll: 0, sx: 1.2, sy: 0.45, sz: 1.08, spread: 1.0, tuck: 1, head: -0.1, tail: 0.9, legF: 0.5, legB: -0.5, height: 1.4 },
+// Joint angles in radians. L is the figure's left side (+x), it faces +z.
+// sh = shoulder, el = elbow, hp = hip, kn = knee. Arms and legs hang along -y.
+const A = (x = 0, y = 0, z = 0) => [x, y, z];
+const base = {
+  hipsY: 0.5, hipsZ: 0, body: A(), spine: A(), neck: A(),
+  shL: A(0, 0, 0.12), elL: A(-0.12), shR: A(0, 0, -0.12), elR: A(-0.12),
+  hpL: A(0, 0, 0.02), knL: A(), hpR: A(0, 0, -0.02), knR: A(),
 };
-export const POSE_ORDER = ['stand', 'flat', 'ball', 'tall', 'wall'];
-const POSE_KEYS = ['y', 'fz', 'pitch', 'roll', 'sx', 'sy', 'sz', 'spread', 'tuck', 'head', 'tail', 'legF', 'legB'];
+const pose = (label, height, radius, o) => ({ label, height, radius, ...JSON.parse(JSON.stringify(base)), ...o });
+const kneelLegs = { hpL: A(0, 0, 0.06), knL: A(1.57), hpR: A(0, 0, -0.06), knR: A(1.57) };
+const heelLegs = { hpL: A(-1.45, 0, 0.12), knL: A(2.75), hpR: A(-1.45, 0, -0.12), knR: A(2.75) };
 
-export class Chameleon {
+export const POSES = {
+  stand: pose('Stand', 1.2, 0.3, {}),
+  point: pose('Point', 1.2, 0.3, {
+    shR: A(-1.5, 0, -0.06), elR: A(0), shL: A(0.15, 0, 0.85), elL: A(0, 0, -1.95), neck: A(0, -0.15, 0),
+  }),
+  facepalm: pose('Facepalm', 1.2, 0.3, {
+    neck: A(0.38, 0, 0), spine: A(0.08, 0, 0),
+    shR: A(-1.55, 0.3, 0.55), elR: A(-2.3, 0, 0), shL: A(-0.9, 0, -0.5), elL: A(-1.7, -0.4, 0),
+  }),
+  oops: pose('Hands up', 1.25, 0.3, {
+    shL: A(0, 0, 2.45), elL: A(0, 0, 1.95), shR: A(0, 0, -2.45), elR: A(0, 0, -1.95), neck: A(0.1, 0, 0),
+  }),
+  cheer: pose('Cheer', 1.5, 0.3, {
+    shL: A(0, 0, 2.7), elL: A(0, 0, 0.12), shR: A(0, 0, -2.7), elR: A(0, 0, -0.12), neck: A(-0.15, 0, 0),
+  }),
+  star: pose('Star', 1.45, 0.32, {
+    hipsY: 0.465, shL: A(0, 0, 2.2), elL: A(0, 0, 0.1), shR: A(0, 0, -2.2), elR: A(0, 0, -0.1),
+    hpL: A(0, 0, 0.42), hpR: A(0, 0, -0.42),
+  }),
+  pray: pose('Pray', 0.85, 0.3, {
+    hipsY: 0.31, hipsZ: 0.08, ...kneelLegs, neck: A(0.3, 0, 0),
+    shL: A(-0.55, 0, -0.12), elL: A(-1.75, -0.55, 0), shR: A(-0.55, 0, 0.12), elR: A(-1.75, 0.55, 0),
+  }),
+  sit: pose('Sit', 0.72, 0.3, {
+    hipsY: 0.19, hipsZ: -0.1, ...heelLegs,
+    shL: A(-0.55, 0, 0.1), elL: A(-0.35), shR: A(-0.55, 0, -0.1), elR: A(-0.35),
+  }),
+  curl: pose('Curl up', 0.48, 0.34, {
+    hipsY: 0.19, hipsZ: -0.15, ...heelLegs, spine: A(1.15, 0, 0), neck: A(0.9, 0, 0),
+    shL: A(-0.35, 0, -0.25), elL: A(-1.3), shR: A(-0.35, 0, 0.25), elR: A(-1.3),
+  }),
+  lie: pose('Lie down', 0.3, 0.5, {
+    hipsY: 0.13, hipsZ: 0.12, body: A(-Math.PI / 2, 0, 0),
+    shL: A(0, 0, 0.18), elL: A(0), shR: A(0, 0, -0.18), elR: A(0),
+  }),
+};
+export const POSE_ORDER = ['stand', 'point', 'facepalm', 'oops', 'cheer', 'star', 'pray', 'sit', 'curl', 'lie'];
+// poses that keep the legs free to walk in
+const STANDING = new Set(['stand', 'point', 'facepalm', 'oops', 'cheer']);
+const VEC_KEYS = ['body', 'spine', 'neck', 'shL', 'elL', 'shR', 'elR', 'hpL', 'knL', 'hpR', 'knR'];
+
+export class Figure {
   constructor({ name = 'You', isPlayer = false, seed = 1 } = {}) {
     this.name = name; this.isPlayer = isPlayer; this.seed = seed;
     this.emissive = 0.14;
     this.root = new THREE.Group();
-    this.root.userData.chameleon = this;
-    this.rig = new THREE.Group(); this.rig.position.y = 0.5;
-    this.inner = new THREE.Group(); this.inner.position.y = -0.5;
-    this.rig.add(this.inner); this.root.add(this.rig);
+    this.root.userData.figure = this;
     this.parts = [];
     this.extras = [];
+    this.eyes = [];                       // no face: kept so shared code stays simple
+    this.mouth = new THREE.Object3D();
     this.pose = 'stand';
-    this.p = { ...POSES.stand };
+    this.p = JSON.parse(JSON.stringify(POSES.stand));
     this.time = Math.random() * 10;
     this.walk = 0; this.walkAmt = 0;
-    this.eyesClosed = false; this.blinkT = 2 + Math.random() * 3; this.blinking = 0;
-    this.eyeTargets = [0, 0]; this.eyeT = 0;
+    this.eyesClosed = false;
+    this.fidgetT = 5 + Math.random() * 6; this.fidget = 0; this.fidgety = false;
     this.build();
     this.root.traverse(o => { if (o.isMesh) o.userData.chameleon = this; });
   }
 
-  addPart(name, geo, size, parent, position, scale, rotation) {
+  addPart(name, region, geo, size, parent, position, scale) {
     const p = new PaintPart(name, geo, size, this);
+    p.region = region;
     if (position) p.mesh.position.copy(position);
     if (scale) p.mesh.scale.copy(scale);
-    if (rotation) p.mesh.rotation.copy(rotation);
     parent.add(p.mesh);
     this.parts.push(p);
     return p;
@@ -194,136 +219,65 @@ export class Chameleon {
 
   build() {
     const V = (x, y, z) => new THREE.Vector3(x, y, z);
-    // body
-    this.body = this.addPart('body', new THREE.SphereGeometry(1, 40, 26), 128, this.inner, V(0, 0.5, -0.02), V(0.34, 0.35, 0.52));
-    // spine spikes, merged into one paintable part (each spike gets its own uv strip)
-    const spikes = [];
-    for (let i = 0; i < 7; i++) {
-      const z = 0.3 - i * 0.12; const t = z / 0.53;
-      const y = 0.5 + 0.35 * Math.sqrt(Math.max(0, 1 - t * t)) - 0.015;
-      const h = 0.1 - Math.abs(i - 2.5) * 0.008;
-      const g = new THREE.ConeGeometry(0.04, h, 10, 1, true);
-      g.rotateX(-0.35); g.translate(0, y + h * 0.4, z - 0.02);
-      const uv = g.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setX(k, (i + uv.getX(k) * 0.96 + 0.02) / 7);
-      spikes.push(g);
+    const J = (parent, x, y, z) => { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; };
+    this.hips = J(this.root, 0, 0.5, 0);
+    this.spine = J(this.hips, 0, 0, 0);
+    this.body = this.addPart('torso', 'torso', new THREE.CapsuleGeometry(0.12, 0.2, 10, 24), 128, this.spine, V(0, 0.21, 0), V(1.22, 1, 0.84));
+    this.neck = J(this.spine, 0, 0.43, 0);
+    this.head = this.addPart('head', 'head', new THREE.SphereGeometry(0.138, 36, 26), 128, this.neck, V(0, 0.13, 0));
+    this.joints = { neck: this.neck, spine: this.spine };
+    for (const [side, s] of [[1, 'L'], [-1, 'R']]) {
+      const sh = J(this.spine, side * 0.158, 0.355, 0);
+      // segments overlap at the joints so elbows and knees bend smoothly
+      this.addPart('upperArm' + s, 'arm' + s, new THREE.CapsuleGeometry(0.048, 0.19, 6, 16), 64, sh, V(0, -0.115, 0));
+      const el = J(sh, 0, -0.22, 0);
+      this.addPart('foreArm' + s, 'arm' + s, new THREE.CapsuleGeometry(0.047, 0.17, 6, 16), 64, el, V(0, -0.09, 0));
+      const hp = J(this.hips, side * 0.076, 0, 0);
+      this.addPart('thigh' + s, 'leg' + s, new THREE.CapsuleGeometry(0.066, 0.17, 6, 18), 64, hp, V(0, -0.125, 0));
+      const kn = J(hp, 0, -0.25, 0);
+      this.addPart('shin' + s, 'leg' + s, new THREE.CapsuleGeometry(0.058, 0.16, 6, 18), 64, kn, V(0, -0.112, 0));
+      Object.assign(this.joints, { ['sh' + s]: sh, ['el' + s]: el, ['hp' + s]: hp, ['kn' + s]: kn });
     }
-    this.addPart('spikes', mergeGeos(spikes), 64, this.inner, V(0, 0, 0));
-    // head
-    this.headGroup = new THREE.Group(); this.headGroup.position.set(0, 0.6, 0.36); this.inner.add(this.headGroup);
-    this.head = this.addPart('head', new THREE.SphereGeometry(1, 36, 24), 128, this.headGroup, V(0, 0.06, 0.19), V(0.26, 0.24, 0.33));
-    // casque: the helmet-like crest chameleons have
-    this.addPart('casque', new THREE.SphereGeometry(1, 24, 16), 64, this.headGroup, V(0, 0.22, 0.04), V(0.055, 0.17, 0.22), new THREE.Euler(-0.55, 0, 0));
-    // smile line wrapping round the snout (hidden while holding still)
-    const mp = [];
-    for (let i = 0; i <= 16; i++) {
-      const f = -1.05 + i / 16 * 2.1; const e = -0.34 + 0.16 * f * f;
-      mp.push(new THREE.Vector3(Math.sin(f) * Math.cos(e) * 0.262, 0.06 + Math.sin(e) * 0.242, 0.19 + Math.cos(f) * Math.cos(e) * 0.332));
-    }
-    const mouth = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(mp), 32, 0.009, 6, false), new THREE.MeshBasicMaterial({ color: 0x2a2438 }));
-    this.headGroup.add(mouth); this.mouth = mouth; this.extras.push(mouth);
-    // eyes: paintable turrets with dark pupils that give you away unless closed
-    this.eyes = [];
-    const pupilMat = new THREE.MeshBasicMaterial({ color: 0x15131f });
-    const shineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    for (const side of [-1, 1]) {
-      const g = new THREE.Group(); g.position.set(side * 0.205, 0.1, 0.28); g.rotation.y = side * 0.42;
-      this.headGroup.add(g);
-      this.addPart(side < 0 ? 'eyeL' : 'eyeR', new THREE.SphereGeometry(0.112, 24, 16), 64, g, V(0, 0, 0));
-      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.06, 16, 12), pupilMat);
-      pupil.position.set(0, 0, 0.1); pupil.scale.set(1, 1, 0.55);
-      const shine = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 6), shineMat);
-      shine.position.set(0.018, 0.022, 0.03); pupil.add(shine);
-      g.add(pupil);
-      this.extras.push(pupil, shine);
-      this.eyes.push({ group: g, pupil, side });
-    }
-    // legs
-    this.legs = [];
-    for (const [sx, sz, front] of [[-1, 1, true], [1, 1, true], [-1, -1, false], [1, -1, false]]) {
-      const g = new THREE.Group(); g.position.set(sx * 0.22, 0.36, sz * (front ? 0.27 : 0.25));
-      this.inner.add(g);
-      const geo = new THREE.CapsuleGeometry(0.075, 0.24, 6, 14);
-      const part = this.addPart('leg', geo, 64, g, V(0, -0.19, 0));
-      this.legs.push({ group: g, side: sx, front, part });
-    }
-    // curled tail
-    const pts = []; const c = new THREE.Vector3(0, 0.26, -0.66);
-    const th0 = Math.atan2(0.18, 0.17); const sweep = Math.PI * 2.25;
-    for (let i = 0; i <= 48; i++) {
-      const t = i / 48; const th = th0 - t * sweep;
-      const r = 0.25 * Math.pow(1 - t, 0.85) + 0.03;
-      pts.push(new THREE.Vector3(0, c.y + r * Math.cos(th), c.z + r * Math.sin(th)));
-    }
-    pts.unshift(new THREE.Vector3(0, 0.47, -0.3));
-    const curve = new THREE.CatmullRomCurve3(pts);
-    const segs = 90, radial = 14;
-    const tube = new THREE.TubeGeometry(curve, segs, 1, radial, false);
-    const pos = tube.attributes.position; const P = new THREE.Vector3(); const v = new THREE.Vector3();
-    for (let i = 0; i <= segs; i++) {
-      const t = i / segs; curve.getPointAt(t, P);
-      const taper = 0.115 * (1 - t) + 0.028 * t;
-      for (let j = 0; j <= radial; j++) {
-        const k = i * (radial + 1) + j;
-        v.fromBufferAttribute(pos, k).sub(P).multiplyScalar(taper).add(P);
-        pos.setXYZ(k, v.x, v.y, v.z);
-      }
-    }
-    pos.needsUpdate = true; tube.computeBoundingSphere(); tube.computeBoundingBox();
-    this.tailGroup = new THREE.Group(); this.tailGroup.position.set(0, 0.45, -0.3); this.inner.add(this.tailGroup);
-    tube.translate(0, -0.45, 0.3);
-    this.tail = this.addPart('tail', tube, 128, this.tailGroup, V(0, 0, 0));
   }
 
   get meshes() { return this.parts.map(p => p.mesh); }
-
   setPose(name) { if (POSES[name]) this.pose = name; }
   get height() { return POSES[this.pose].height; }
+  get radius() { return POSES[this.pose].radius; }
+  get standing() { return STANDING.has(this.pose); }
 
   // ---------- animation ----------
   update(dt, { moving = 0, speed = 0, frozen = false } = {}) {
     this.time += dt;
-    const target = POSES[this.pose]; const k = 1 - Math.exp(-dt * 12);
-    for (const key of POSE_KEYS) this.p[key] += (target[key] - this.p[key]) * k;
-    const p = this.p;
+    const target = POSES[this.pose]; const k = 1 - Math.exp(-dt * 11); const p = this.p;
+    p.hipsY += (target.hipsY - p.hipsY) * k; p.hipsZ += (target.hipsZ - p.hipsZ) * k;
+    for (const key of VEC_KEYS) for (let i = 0; i < 3; i++) p[key][i] += (target[key][i] - p[key][i]) * k;
     this.walkAmt += ((moving ? 1 : 0) - this.walkAmt) * (1 - Math.exp(-dt * 10));
-    this.walk += dt * (4 + speed * 3.2) * (moving ? 1 : 0);
-    const wa = this.walkAmt;
-    const breathe = frozen ? 0 : Math.sin(this.time * 2.4) * 0.012;
-    this.rig.position.y = 0.5 + p.y + Math.abs(Math.sin(this.walk)) * 0.035 * wa;
-    this.rig.position.z = p.fz;
-    this.rig.rotation.set(p.pitch + Math.sin(this.walk * 2) * 0.03 * wa, 0, p.roll);
-    this.rig.scale.set(p.sx, p.sy * (1 + breathe), p.sz);
-    this.headGroup.rotation.x = p.head + Math.sin(this.walk) * 0.04 * wa;
-    this.tailGroup.scale.setScalar(p.tail);
-    this.tailGroup.rotation.x = frozen ? 0 : Math.sin(this.time * 1.3) * 0.05;
-    for (const L of this.legs) {
-      const diag = (L.side > 0) === L.front ? 1 : -1;
-      const swing = Math.sin(this.walk) * 0.75 * wa * diag;
-      L.group.rotation.set(swing + (L.front ? p.legF : p.legB), 0, L.side * p.spread);
-      L.group.scale.set(1, p.tuck, 1);
+    if (moving) this.walk += dt * (5 + speed * 2.4);
+    const wa = this.walkAmt * (STANDING.has(this.pose) ? 1 : 0);
+    const sw = Math.sin(this.walk);
+    const breathe = frozen ? 0 : Math.sin(this.time * 2.2) * 0.02;
+    // fidget: a hider who can't stay perfectly still (used by bots in Seek)
+    let fid = 0;
+    if (frozen && this.fidgety) {
+      this.fidgetT -= dt;
+      if (this.fidgetT <= 0) { this.fidget = 0.6; this.fidgetT = 6 + Math.random() * 6; this.fidgetDir = Math.random() < 0.5 ? -1 : 1; }
     }
-    // eyes swivel independently, chameleon style
-    this.eyeT -= dt;
-    if (this.eyeT <= 0 && !frozen) {
-      this.eyeT = 0.6 + Math.random() * 1.8;
-      this.eyeTargets = [(Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 0.9];
-    }
-    this.eyes.forEach((e, i) => {
-      const ty = e.side * 0.42 + this.eyeTargets[i];
-      e.group.rotation.y += (ty - e.group.rotation.y) * (1 - Math.exp(-dt * 8));
-      e.group.rotation.x += (this.eyeTargets[1 - i] * 0.4 - e.group.rotation.x) * (1 - Math.exp(-dt * 8));
-    });
-    // blinking
-    this.blinkT -= dt;
-    if (this.blinkT <= 0) { this.blinking = 0.16; this.blinkT = 2.5 + Math.random() * 4; }
-    if (this.blinking > 0) this.blinking -= dt;
-    const open = this.eyesClosed ? (this.blinking > 0 ? 1 : 0) : (this.blinking > 0 ? 0 : 1);
-    this.mouth.visible = !this.eyesClosed;
-    for (const e of this.eyes) {
-      const s = e.pupil.scale; const ty = open ? 1 : 0.001;
-      s.y += (ty - s.y) * (1 - Math.exp(-dt * 30)); s.x = open ? 1 : Math.max(0.001, s.y);
-      e.pupil.visible = s.y > 0.02;
-    }
+    if (this.fidget > 0) { this.fidget -= dt; fid = Math.sin((0.6 - this.fidget) / 0.6 * Math.PI) * 0.35 * (this.fidgetDir || 1); }
+    const set = (g, v, add = [0, 0, 0]) => g.rotation.set(v[0] + add[0], v[1] + add[1], v[2] + add[2]);
+    const j = this.joints;
+    this.hips.position.set(0, p.hipsY + Math.abs(Math.cos(this.walk)) * 0.03 * wa, p.hipsZ);
+    set(this.hips, p.body);
+    set(j.spine, p.spine, [breathe * 0.5 + 0.04 * wa, 0, 0]);
+    set(j.neck, p.neck, [0, (frozen ? 0 : Math.sin(this.time * 0.7) * 0.12 * (1 - wa)) + fid, 0]);
+    set(j.shL, p.shL, [sw * 0.55 * wa, 0, -breathe * 0.3]);
+    set(j.shR, p.shR, [-sw * 0.55 * wa, 0, breathe * 0.3]);
+    set(j.elL, p.elL, [-0.35 * wa, 0, 0]);
+    set(j.elR, p.elR, [-0.35 * wa, 0, 0]);
+    set(j.hpL, p.hpL, [-sw * 0.6 * wa, 0, 0]);
+    set(j.hpR, p.hpR, [sw * 0.6 * wa, 0, 0]);
+    set(j.knL, p.knL, [Math.max(0, -Math.cos(this.walk)) * 0.9 * wa, 0, 0]);
+    set(j.knR, p.knR, [Math.max(0, Math.cos(this.walk)) * 0.9 * wa, 0, 0]);
   }
 
   // ---------- painting ----------
@@ -358,9 +312,9 @@ export class Chameleon {
     part.dirty = true;
   }
 
-  // a "fill" on the body also covers every part whose name matches (all legs etc.)
+  // Fill covers the whole region you tapped: head, body, one arm or one leg
   fillGroup(part, rgb) {
-    for (const p of this.parts) if (p === part || (part.name === 'leg' && p.name === 'leg') || (part.name.startsWith('eye') && p.name.startsWith('eye'))) this.fillPart(p, rgb);
+    for (const p of this.parts) if (p.region === part.region) this.fillPart(p, rgb);
   }
 
   fillAll(rgb) { for (const p of this.parts) this.fillPart(p, rgb); }
@@ -479,4 +433,39 @@ export class Chameleon {
   dispose() {
     for (const p of this.parts) { p.tex.dispose(); p.material.dispose(); p.mesh.geometry.dispose(); }
   }
+}
+
+// Small silhouette pictures of every pose, for the pose picker.
+export function poseThumbnails(renderer, size = 96, color = '#1d1a33') {
+  const fig = new Figure({ name: 'thumb' });
+  const scene = new THREE.Scene(); scene.add(fig.root);
+  const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  fig.setOverride(mat);
+  const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 20);
+  const rt = new THREE.WebGLRenderTarget(size, size);
+  const buf = new Uint8Array(size * size * 4);
+  const prevRT = renderer.getRenderTarget(); const prevClear = new THREE.Color(); renderer.getClearColor(prevClear); const prevA = renderer.getClearAlpha();
+  const canvas = document.createElement('canvas'); canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d'); const img = ctx.createImageData(size, size);
+  const ink = new THREE.Color(color); const out = {};
+  for (const name of POSE_ORDER) {
+    fig.setPose(name); fig.root.rotation.y = name === 'lie' ? 0.35 : 0.5;
+    for (let i = 0; i < 3; i++) fig.update(1, { frozen: true });
+    fig.root.updateMatrixWorld(true);
+    const box = new THREE.Box3(); for (const p of fig.parts) box.expandByObject(p.mesh);
+    const c = box.getCenter(new THREE.Vector3()); const r = box.getSize(new THREE.Vector3()).length() / 2;
+    cam.position.set(c.x + 0.3, c.y + 0.25, c.z + r / Math.tan(THREE.MathUtils.degToRad(15)) * 1.05);
+    cam.lookAt(c); cam.updateProjectionMatrix();
+    renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(scene, cam);
+    renderer.readRenderTargetPixels(rt, 0, 0, size, size, buf);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const s = ((size - 1 - y) * size + x) * 4, d = (y * size + x) * 4;
+      img.data[d] = ink.r * 255; img.data[d + 1] = ink.g * 255; img.data[d + 2] = ink.b * 255; img.data[d + 3] = buf[s + 3];
+    }
+    ctx.putImageData(img, 0, 0);
+    out[name] = canvas.toDataURL();
+  }
+  renderer.setRenderTarget(prevRT); renderer.setClearColor(prevClear, prevA);
+  rt.dispose(); mat.dispose(); fig.dispose();
+  return out;
 }
