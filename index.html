@@ -46,6 +46,10 @@
           <span class="mode-title">Seek</span>
           <span class="mode-sub">Find every painted hider before time runs out</span>
         </button>
+        <button class="mode party" id="btnParty">
+          <span class="mode-title">Friends</span>
+          <span class="mode-sub">Play online with a room code</span>
+        </button>
       </div>
       <div class="stage-head"><span>Pick a room</span><span class="st-arrows"><button id="stPrev" aria-label="Show earlier rooms"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button id="stNext" aria-label="Show more rooms"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></span></div>
       <div class="stages" id="stageList"></div>
@@ -53,6 +57,7 @@
     <div class="menu-top">
       <div class="coin-pill" title="Coins"><span class="coin" aria-hidden="true"></span><b id="coinCount">0</b></div>
       <div class="star-total" title="Stars earned"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z"/></svg><b id="starTotal">0</b><span>/42</span></div>
+      <button class="icon-btn quest-btn" id="btnQuest" aria-label="Daily quests"><svg viewBox="0 0 24 24"><path d="M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm1.6 4.6l-1 1 2 2 3.6-3.6-1-1-2.6 2.6zm5.4.4v1.6h5V8zm-5.4 5.6l-1 1 2 2 3.6-3.6-1-1-2.6 2.6zm5.4.4v1.6h5V14z"/></svg><i class="badge" id="questBadge"></i></button>
       <button class="icon-btn" id="btnBoard" aria-label="Leaderboard"><svg viewBox="0 0 24 24"><path d="M7 3h10v2h3v3a4 4 0 0 1-4 4h-.3A5 5 0 0 1 13 14.9V17h3v3H8v-3h3v-2.1A5 5 0 0 1 8.3 12H8a4 4 0 0 1-4-4V5h3zm0 4H6v1a2 2 0 0 0 1 1.7zm10 0v2.7A2 2 0 0 0 18 8V7z"/></svg></button>
       <button class="icon-btn shop-btn" id="btnShop" aria-label="Shop"><svg viewBox="0 0 24 24"><path d="M7 7V6a5 5 0 0 1 10 0v1h3l-1 14H5L4 7zm2 0h6V6a3 3 0 0 0-6 0z"/></svg></button>
       <button class="icon-btn" id="btnHow" aria-label="How to play">?</button>
@@ -63,7 +68,7 @@
       <span>Made by Abdulloh</span>
     </a>
     <button class="name-chip" id="nameChip" aria-label="Change your name">
-      <span class="av" id="pAv">P</span>
+      <span class="av" id="pAv">P</span><span class="lv" id="pLv" title="Level">1</span>
       <span class="nm"><span id="pName">Joining</span><svg class="vb hidden" id="pVer" viewBox="0 0 24 24" aria-label="Verified"><path d="M12 2l2.4 1.8 3-.2.9 2.9 2.5 1.7-1 2.8 1 2.8-2.5 1.7-.9 2.9-3-.2L12 22l-2.4-1.8-3 .2-.9-2.9-2.5-1.7 1-2.8-1-2.8 2.5-1.7.9-2.9 3 .2z" fill="#3e86f5"/><path d="M8 12.2l2.6 2.6L16.2 9" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
       <svg class="pen" viewBox="0 0 24 24"><path d="M15.5 4.5l4 4L8 20H4v-4z"/></svg>
     </button>
@@ -86,6 +91,8 @@
     <div class="actions" id="actions">
       <button class="pill" id="btnReady">I'm hidden</button>
       <div class="act-row">
+        <button class="act sprint" id="btnSprint" aria-label="Sprint"><svg viewBox="0 0 24 24"><path d="M13.5 5.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM9.8 8.4L7 9.6V13h2v-2.1l1.3-.5L9 17l-4.2-.9-.4 2 6 1.2 1.3-4.6 2.1 2V22h2v-5.8l-2.2-2.1.7-3c1 1.2 2.6 2 4.4 2v-2c-1.6 0-2.9-.8-3.6-2l-1-1.6c-.5-.7-1.3-1-2-1-.3 0-.6.1-.9.2z"/></svg><span>Run</span><i class="stam" id="stam"></i></button>
+        <button class="act taunt" id="btnTaunt" aria-label="Taunt"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM8.5 8a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zm7 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zM12 18c-2.3 0-4.3-1.5-5-3.5h3v1.8c0 .9.9 1.7 2 1.7s2-.8 2-1.7v-1.8h3c-.7 2-2.7 3.5-5 3.5z"/></svg><span>Taunt</span><i class="cool" id="tauntCool"></i></button>
         <button class="act" id="btnJump" aria-label="Jump"><svg viewBox="0 0 24 24"><path d="M12 4l7 8h-4.5v8h-5v-8H5z"/></svg><span>Jump</span></button>
         <button class="act" id="btnPose" aria-label="Change pose"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="7"/><circle cx="9.5" cy="11" r="1.6" fill="#fff"/><circle cx="14.5" cy="11" r="1.6" fill="#fff"/></svg><span>Pose</span></button>
         <button class="act big paint" id="btnPaint" aria-label="Paint"><svg viewBox="0 0 24 24"><path d="M19.5 3.5c1 1-6.3 9.2-7.8 10.7l-2-2C11.2 10.7 18.5 2.5 19.5 3.5zM8.6 13.3l2 2c-.4 2.6-2.6 4.6-6.6 4.2 1.3-1.1 1-2.6 1.7-4 .6-1.3 1.6-2 2.9-2.2z"/></svg><span>Paint</span></button>
@@ -123,6 +130,7 @@
 
   <div id="announce"></div>
   <div id="count"></div>
+  <div id="blind"><div class="bl-in"><small>You are the seeker!</small><b id="blindT">0:45</b><p id="blindMsg">The hiders are painting themselves. No peeking!</p><div class="bl-ready" id="blindReady"></div></div></div>
 
   <section id="pause" class="screen overlay">
     <div class="panel">
@@ -153,8 +161,9 @@
     <div class="panel wide">
       <h2>How to play</h2>
       <div class="how-grid">
-        <div><h3>Hide</h3><p>You start as a plain white figure. Find a spot, tap Paint, use the Picker to copy colors from the room, change the brush size with the slider, and brush the colors onto your body. The camo meter shows how well you blend in from where your camera is.</p><p>When the seekers wake up, hold still. They notice anything that moves or stands out, and a curious seeker comes closer. Survive until the timer ends.</p></div>
-        <div><h3>Coins and shop</h3><p>Every round earns coins. Spend them in the shop on hats (you can paint them too), robot colors and power-ups. Your best players show on the leaderboard.</p><h3>Seek</h3><p>The bots have painted themselves into the room. Walk around and tap anything that looks a little off. A wrong tap costs you 3 seconds. Scan pulses a hint around you.</p><h3>Controls</h3><p>Move with WASD or the stick on the left. Use the Picker to copy any color you tap, and the slider to change brush size. Drag to look around, scroll or pinch to zoom. Space jumps, E opens paint, Q changes pose. Walking makes you stand up again.</p></div>
+        <div><h3>Hide</h3><p>You start as a plain white figure. Find a spot, tap Paint, use the Picker to copy colors from the room, change the brush size with the slider, and brush the colors onto your body. The camo meter shows how well you blend in from where your camera is.</p><p>When the seekers wake up, hold still. They notice anything that moves or stands out. If one spots you, run! Get out of its sight and it gives up. Taunt for extra coins, but seekers come to look.</p>
+        <h3>Seek</h3><p>The bots have painted themselves into the room. Walk around and tap anything that looks a little off. A wrong tap costs 3 seconds, and a hider next to it may run away. Catch runners for extra coins.</p></div>
+        <div><h3>Friends</h3><p>Make a room and send the 4-letter code to your friends. One player is the seeker robot and the others hide. Everyone gets a turn as the seeker.</p><h3>Coins, quests and levels</h3><p>Every round earns coins and XP. Do the daily quests for more coins. Spend coins in the shop on hats, robot colors and power-ups.</p><h3>Controls</h3><p>Move with WASD or the stick. Hold Shift or Run to sprint. Drag to look, scroll or pinch to zoom. Space jumps, E opens paint, Q changes pose, T taunts.</p></div>
       </div>
       <button class="btn primary" data-close>Got it</button>
     </div>
@@ -191,6 +200,47 @@
     </div>
   </section>
 
+  <section id="partyM" class="screen overlay">
+    <div class="panel party-panel">
+      <h2>Play with friends</h2>
+      <p>Make a room and send the code to your friends. One player is the seeker robot, everyone else hides.</p>
+      <button class="btn primary" id="btnCreate">Make a room</button>
+      <div class="or"><span>or join a friend</span></div>
+      <input id="codeIn" class="text-in code-in" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" inputmode="text">
+      <p class="msg" id="partyMsg"></p>
+      <button class="btn" id="btnJoin">Join room</button>
+      <button class="btn ghost" data-close>Back</button>
+    </div>
+  </section>
+
+  <section id="lobby" class="screen overlay">
+    <div class="panel wide lobby-panel">
+      <div class="lobby-head">
+        <div><small>Room code</small><b class="code" id="lobbyCode">----</b></div>
+        <button class="btn share" id="btnShare">Invite friends</button>
+      </div>
+      <p class="msg lobby-msg" id="lobbyMsg"></p>
+      <ul class="plist" id="plist"></ul>
+      <div class="lobby-map">
+        <button class="arrow" id="mapPrev" aria-label="Earlier room"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <div class="map-name"><small>Room</small><b id="lobbyMap">Toy Room</b></div>
+        <button class="arrow" id="mapNext" aria-label="Next room"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+      </div>
+      <button class="btn primary" id="btnStartRound">Start round</button>
+      <button class="btn" id="btnLeave">Leave room</button>
+    </div>
+  </section>
+
+  <section id="questM" class="screen overlay">
+    <div class="panel wide quests">
+      <h2>Daily quests</h2>
+      <div class="lvl-card"><b id="qLv">Level 1</b><span class="bar"><i id="qXpFill"></i></span><small id="qXpText"></small></div>
+      <ul class="qlist" id="qList"></ul>
+      <p class="q-note">New quests every day. Every round gives XP, and every new level gives coins.</p>
+      <button class="btn primary" data-close>Close</button>
+    </div>
+  </section>
+
   <section id="results" class="screen overlay">
     <div class="panel">
       <h2 id="resTitle">You survived!</h2>
@@ -198,6 +248,8 @@
       <div class="stars" id="resStars"></div>
       <ul class="stats" id="resStats"></ul>
       <p class="res-coins" id="resCoins"></p>
+      <div class="res-xp" id="resXp"><span class="lvl" id="resLv">Level 1</span><span class="bar"><i id="resXpFill"></i></span><span class="gain" id="resXpGain"></span></div>
+      <p class="res-quest" id="resQuest"></p>
       <p class="res-rank" id="resRank"></p>
       <div class="res-buttons">
         <button class="btn primary" id="btnAgain">Play again</button>

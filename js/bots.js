@@ -115,7 +115,7 @@ export class BotHider {
     } else if (this.state === 'painting') {
       this.paintT += dt / 2.2;
       cham.revealColors(this.from, this.to, Math.min(1, this.paintT));
-      if (this.paintT >= 1) { this.state = 'hidden'; cham.eyesClosed = true; }
+      if (this.paintT >= 1) { this.state = 'hidden'; cham.eyesClosed = true; if (this.running) { this.running = false; cham.fidgety = true; } }
     }
     this.movingRecently = moving || this.state === 'hop';
     cham.movingRecently = this.movingRecently;
@@ -128,6 +128,16 @@ export class BotHider {
     this.cham.update(1, { frozen: true });
     this.cham.applyColors(this.bake(game.vision, game.stage.group, game.hideFromCapture()));
     this.state = 'hidden'; this.cham.eyesClosed = true; this.cham.fidgety = true;
+  }
+
+  // Seek mode: a nervous hider jumps up and runs to a new spot
+  bolt(spot) {
+    const from = this.cham.root.position.clone();
+    this.spot = spot; this.cham.setPose('stand'); this.cham.eyesClosed = false; this.cham.fidgety = false;
+    this.speed = 4.6;
+    this.planRoute({ x: from.x, z: from.z });
+    this.cham.root.position.y = from.y;
+    this.state = 'walk'; this.running = true;
   }
 
   finishNow(game) {

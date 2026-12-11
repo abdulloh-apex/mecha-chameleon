@@ -90,7 +90,21 @@ export class Seeker {
     this.cone.renderOrder = 5;
     this.body.add(this.cone);
     this.cone.visible = !this.controlled;
+    // a squeaky toy hammer for tagging hiders
+    this.hammer = new THREE.Group(); this.hammer.position.set(0.56, 0.9, 0.12);
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.5, 10), new THREE.MeshStandardMaterial({ color: '#ffc93c', roughness: 0.5 }));
+    handle.position.y = 0.22;
+    const headM = new THREE.MeshStandardMaterial({ color: '#ff4f6d', roughness: 0.45 });
+    const hh = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.26, 18), headM); hh.rotation.z = Math.PI / 2; hh.position.y = 0.5;
+    const caps = [-1, 1].map(sd => { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.04, 18), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.5 })); c.rotation.z = Math.PI / 2; c.position.set(sd * 0.14, 0.5, 0); return c; });
+    this.hammer.add(handle, hh, ...caps); this.hammer.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    this.hammer.rotation.x = 0.5;
+    this.body.add(this.hammer);
+    this.hammer.visible = this.controlled;
+    this.swingT = 0;
   }
+
+  swing() { this.swingT = 0.32; this.hammer.visible = true; }
 
   get eye() { const k = SEEKER_SCALE; return new THREE.Vector3(this.pos.x + Math.sin(this.yaw) * 0.5 * k, this.pos.y + (1.22 + Math.sin(this.bob) * 0.05) * k, this.pos.z + Math.cos(this.yaw) * 0.5 * k); }
 
@@ -117,6 +131,11 @@ export class Seeker {
     this.arms.forEach((a, i) => { a.rotation.x = Math.sin(this.bob * 1.3 + i * 2) * 0.25; });
     this.flame.scale.set(0.32 + Math.sin(this.bob * 9) * 0.04, 0.45 + Math.sin(this.bob * 7) * 0.08, 1);
     this.antTip.material.color.set(Math.sin(this.bob * 3) > 0 ? '#ff3b5c' : '#7a1d2e');
+    if (this.swingT > 0) {
+      this.swingT = Math.max(0, this.swingT - dt);
+      const t = 1 - this.swingT / 0.32;    // up, smack down, back
+      this.hammer.rotation.x = t < 0.35 ? 0.5 - t / 0.35 * 1.4 : t < 0.55 ? -0.9 + (t - 0.35) / 0.2 * 2.6 : 1.7 - (t - 0.55) / 0.45 * 1.2;
+    } else this.hammer.rotation.x = 0.5 + Math.sin(this.bob * 1.3) * 0.08;
   }
 
   turnTo(yaw, dt, rate = 5) {
@@ -186,7 +205,7 @@ export class Seeker {
         const h = this.target; const s = this.susp.get(h) || 0;
         if (!h || h.caught) { this.state = 'patrol'; this.path = []; break; }
         this.alert = '?';
-        if (s >= 1) { this.state = 'chase'; this.path = []; this.timer = 0; ctx.onSpot && ctx.onSpot(this, h); break; }
+        if (s >= 1) { this.state = 'chase'; this.path = []; this.timer = 0; this.lostFor = 0; this.chaseT = 0; this.canSee = true; ctx.onSpot && ctx.onSpot(this, h); break; }
         this.patience -= dt;
         if (s < 0.15 || this.patience <= 0) {
           // could not make sure: lose interest in this one for a while
@@ -213,9 +232,20 @@ export class Seeker {
         const hp = h.root.position; const dx = hp.x - this.pos.x, dz = hp.z - this.pos.z; const d = Math.hypot(dx, dz);
         this.turnTo(Math.atan2(dx, dz), dt, 8);
         if (d < 1.25) { this.state = 'catch'; this.timer = 1.1; ctx.onCatch(this, h); break; }
+        // lose sight of the hider for a moment and it gives up
+        this.losT = (this.losT || 0) - dt;
+        if (this.losT <= 0) { this.losT = 0.15; this.canSee = ctx.stage.lineOfSight(this.eye, new THREE.Vector3(hp.x, hp.y + h.height * 0.6, hp.z)); }
+        this.lostFor = this.canSee && d < 10 ? 0 : (this.lostFor || 0) + dt;
+        this.chaseT = (this.chaseT || 0) + dt;
+        if (this.lostFor > 1.8 || (this.chaseT > 12 && d > 4)) {
+          this.susp.set(h, 0.35); this.bored.set(h, 4);
+          this.state = 'look'; this.timer = 2; this.lookBase = this.yaw; this.target = null; this.alert = ''; this.path = [];
+          ctx.onEscape && ctx.onEscape(this, h);
+          break;
+        }
         if (!this.path.length || this.repath <= 0) { this.path = ctx.stage.findPath(this.pos.x, this.pos.z, hp.x, hp.z); this.repath = 0.5; }
         this.repath -= dt;
-        this.moveAlong(dt, this.speed * 2.1);
+        this.moveAlong(dt, this.speed * 1.75);
         break;
       }
       case 'catch': {
@@ -227,6 +257,16 @@ export class Seeker {
     // eye color by mood
     const mood = this.state === 'chase' || this.state === 'catch' ? 'alert' : this.state === 'investigate' ? 'curious' : 'calm';
     if (mood !== this.mood) { this.mood = mood; this.setEye(mood); }
+  }
+
+  // a hider made a noise at p: come and look
+  hear(p, h, strength = 0.35) {
+    if (this.controlled || this.state === 'dock' || this.state === 'off' || this.state === 'chase' || this.state === 'catch') return false;
+    if (Math.hypot(p.x - this.pos.x, p.z - this.pos.z) > 15) return false;
+    this.bored.delete(h);
+    this.susp.set(h, Math.min(0.92, (this.susp.get(h) || 0) + strength));
+    this.state = 'investigate'; this.target = h; this.path = []; this.patience = 4 + this.skill * 2;
+    return true;
   }
 
   sense(dt, ctx) {

@@ -6,11 +6,13 @@ import { Vision } from './camo.js';
 import { Seeker, SKINS, SEEKER_SCALE } from './seekers.js';
 import { online, onOnline, ensureJoined, syncMe, probeBoard, isDefaultName, rename, NAME_MSG, cleanName, nameError, submitRound, loadBoard } from './online.js';
 import { POWERUPS, HAT_COLORS, shopThumbs } from './shop.js';
+import { Room, newCode, cleanCode } from './net.js';
 import { BotHider, BOT_NAMES } from './bots.js';
 import { Input } from './input.js';
 import { Sound } from './audio.js';
 import { FX } from './fx.js';
 import { rng, rgbToHex, hexToRgb } from './textures.js';
+import { Quests, levelInfo, levelReward } from './quests.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -20,10 +22,11 @@ const isTouch = matchMedia('(pointer: coarse)').matches;
 const SAVE_KEY = 'crownChameleon.v1';
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'); } catch { saved = {}; }
-const save = Object.assign({ stars: {}, sfx: true, music: true, hq: !isTouch, tips: {}, recent: [], coins: 0, hat: null, robot: 'navy', owned: { hats: [], skins: ['navy'], up: [] }, namePrompted: false }, saved);
+const save = Object.assign({ stars: {}, sfx: true, music: true, hq: !isTouch, tips: {}, recent: [], coins: 0, hat: null, robot: 'navy', owned: { hats: [], skins: ['navy'], up: [] }, namePrompted: false, xp: 0 }, saved);
 save.owned = Object.assign({ hats: [], skins: ['navy'], up: [] }, save.owned);
 const hasUp = (k) => save.owned.up.includes(k);
 const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* private mode */ } };
+const quests = new Quests(save, persist);
 
 // ---------------------------------------------------------------- renderer
 const canvas = $('game');
@@ -86,6 +89,8 @@ G.hideFromCapture = () => {
   for (const s of G.seekers) list.push(s.root);
   if (G.showcase) list.push(G.showcase.root);
   if (G.menuSeeker) list.push(G.menuSeeker.root);
+  if (G.netSeeker) list.push(G.netSeeker.root);
+  for (const h of G.hiders) if (h.netId) list.push(h.root);
   return list;
 };
 
@@ -117,7 +122,9 @@ function clearEntities() {
   for (const s of G.seekers) kill(s.root);
   if (G.showcase) { kill(G.showcase.root); G.showcase.dispose(); }
   if (G.menuSeeker) kill(G.menuSeeker.root);
-  G.player = G.robot = G.showcase = G.menuSeeker = null;
+  for (const h of G.hiders) if (h.netId) { kill(h.root); h.dispose(); }
+  if (G.netSeeker) kill(G.netSeeker.root);
+  G.player = G.robot = G.showcase = G.menuSeeker = G.netSeeker = null;
   G.bots = []; G.seekers = []; G.hiders = [];
   vision.hideList = [fx.group];
   visCache.clear(); visQueue.clear();
@@ -192,9 +199,10 @@ function feed(text) {
 const fmt = (t) => { t = Math.max(0, Math.ceil(t)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
 function renderHiders() {
   const el = $('hiders'); el.innerHTML = '';
-  if (G.mode === 'seek') {
-    const found = G.bots.filter(b => b.cham.caught).length;
-    const c = document.createElement('div'); c.className = 'count'; c.textContent = `Found ${found}/${G.bots.length}`; el.appendChild(c);
+  if (G.mode === 'seek' || (G.mode === 'party' && G.role === 'seeker')) {
+    const list = G.mode === 'seek' ? G.bots.map(b => b.cham) : G.hiders.filter(h => !h.left);
+    const found = list.filter(h => h.caught).length;
+    const c = document.createElement('div'); c.className = 'count'; c.textContent = `Found ${found}/${list.length}`; el.appendChild(c);
     return;
   }
   for (const h of G.hiders) {
@@ -304,14 +312,15 @@ function paintShowcase() {
 function showMenu() {
   G.state = 'menu'; G.paused = false;
   exitPaint(true);
-  for (const id of ['hud', 'paintbar', 'results', 'pause', 'loading']) show(id, false);
+  for (const id of ['hud', 'paintbar', 'results', 'pause', 'loading', 'blind']) show(id, false);
+  G.shake = 0; sound.setIntensity(0);
   $('count').classList.remove('show');
   $('announce').innerHTML = '';
   loadStage(G.stageIdx);
   setupShowcase();
   renderStages();
   show('menu');
-  renderCoins(); setTimeout(maybeAskName, 400);
+  renderCoins(); renderQuestBadge(); setTimeout(maybeAskName, 400);
   input.allowMove = false;
   cam.yaw = 0.35; cam.pitch = 0.3; cam.want = cam.dist = 5.2;
   sound.music('menu');
@@ -354,10 +363,11 @@ function updateMenu(dt) {
 
 // ---------------------------------------------------------------- start a round
 function startRound(mode) {
-  for (const id of ['nameM', 'boardM', 'shopM']) show(id, false);
+  for (const id of ['nameM', 'boardM', 'shopM', 'questM']) show(id, false);
   sound.init();
-  G.mode = mode; G.paused = false;
-  show('menu', false); show('results', false); show('pause', false);
+  G.mode = mode; G.role = null; G.paused = false;
+  show('menu', false); show('results', false); show('pause', false); show('blind', false);
+  $('btnAgain').style.display = ''; $('btnMenu').textContent = 'Menu';
   clearEntities();
   const st = G.stage; const def = st.def; const D = { ...def.diff };
   if (hasUp('time')) D.hide += 10;
@@ -423,6 +433,8 @@ function startRound(mode) {
   $('btnPose').style.display = mode === 'hide' ? '' : 'none';
   $('btnJump').style.display = mode === 'hide' ? '' : 'none';
   $('btnScan').style.display = mode === 'seek' ? '' : 'none';
+  $('btnTaunt').style.display = 'none'; $('btnSprint').style.display = '';
+  G.stam = 1; G.tired = false; tauntCool = 0; G.shake = 0;
   $('meter').style.display = mode === 'hide' ? '' : 'none';
   $('crosshair').style.display = 'none';
   $('btnReady').disabled = false; $('btnPaint').disabled = false;
@@ -432,6 +444,24 @@ function startRound(mode) {
 
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(G.rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function setActions(on) { $('actions').style.display = on ? '' : 'none'; }
+
+// ---------------------------------------------------------------- running
+G.stam = 1; G.tired = false; G.sprintHeld = false; G.sprintSec = 0;
+let puffT = 0;
+function sprintFactor(dt, moving, pos) {
+  const want = (input.keys.has('shift') || G.sprintHeld) && moving && !G.tired;
+  if (want) {
+    G.stam -= dt / 2.8; G.sprintSec += dt;
+    if (G.sprintSec >= 5) { quests.add('sprint', Math.floor(G.sprintSec)); G.sprintSec %= 1; }
+    if (G.stam <= 0) { G.stam = 0; G.tired = true; }
+    puffT -= dt; if (pos && puffT <= 0) { puffT = 0.09; fx.burstAt(new THREE.Vector3(pos.x, (pos.y || 0) + 0.05, pos.z), [235, 232, 225], 1, 0.5); }
+  } else {
+    G.stam = Math.min(1, G.stam + dt / (G.tired ? 5 : 3.2));
+    if (G.tired && G.stam > 0.35) G.tired = false;
+  }
+  const b = $('btnSprint'); b.style.setProperty('--s', G.stam.toFixed(3)); b.classList.toggle('on', want); b.classList.toggle('tired', G.tired);
+  return want ? 1.65 : 1;
+}
 
 // ---------------------------------------------------------------- hide mode: player
 const _move = new THREE.Vector3();
@@ -446,7 +476,7 @@ function updatePlayer(dt) {
   _move.set(fwdX * -my + rX * mx, 0, fwdZ * -my + rZ * mx);
   // walking always gets you back on your feet
   if (_move.lengthSq() > 0.01 && !p.standing && p.onGround) p.setPose('stand');
-  const sp = 3.7;
+  const sp = 3.7 * sprintFactor(dt, _move.lengthSq() > 0.01, root.position);
   const acc = 1 - Math.exp(-dt * 14);
   p.vel.x += (_move.x * sp - p.vel.x) * acc; p.vel.z += (_move.z * sp - p.vel.z) * acc;
   const before = root.position.clone();
@@ -474,6 +504,30 @@ function jump() {
   p.vel.y = 7.4; p.onGround = false; p.lastMove = G.clock; sound.play('jump');
 }
 
+// ---------------------------------------------------------------- taunts
+let tauntCool = 0;
+const TAUNT_COOL = 7;
+function canTaunt() { return G.player && !G.player.caught && !G.painting && G.state === 'seek' && (G.mode === 'hide' || (G.mode === 'party' && G.role === 'hider')); }
+function taunt() {
+  if (!canTaunt() || tauntCool > 0) return;
+  const p = G.player; tauntCool = TAUNT_COOL;
+  const k = Math.floor(Math.random() * 4); sound.play('taunt' + k);
+  const pos = p.root.position.clone();
+  tauntFx(pos);
+  if (p.onGround) { p.vel.y = 4.2; p.onGround = false; }
+  p.lastMove = G.clock;
+  G.stats.taunts = (G.stats.taunts || 0) + 1;
+  screenPop(innerWidth / 2, innerHeight * 0.55, 'float', G.stats.taunts <= 10 ? '+4 coins if you get away with it' : 'Taunt!', 1300);
+  quests.add('taunt');
+  if (G.mode === 'hide') for (const s of G.seekers) s.hear(pos, p, 0.35);
+  else partySend('taunt', { k, x: +pos.x.toFixed(2), y: +pos.y.toFixed(2), z: +pos.z.toFixed(2) });
+  tip('taunt', 'Taunting is loud: seekers come to look. Get away with it for extra coins!', 6);
+}
+function tauntFx(pos) {
+  fx.ring(pos, '#ffb020', 5, 0.9);
+  fx.burstAt(pos.clone().add(new THREE.Vector3(0, 1.1, 0)), [255, 200, 60], 12, 1.6);
+}
+
 function cyclePose(name) {
   const p = G.player; if (!p || p.caught) return;
   const next = name || POSE_ORDER[(POSE_ORDER.indexOf(p.pose) + 1) % POSE_ORDER.length];
@@ -485,7 +539,7 @@ function cyclePose(name) {
 
 // ---------------------------------------------------------------- painting
 function enterPaint() {
-  if (G.mode !== 'hide' || G.state !== 'hide' || !G.player || G.painting) return;
+  if (!(G.mode === 'hide' || (G.mode === 'party' && G.role === 'hider')) || G.state !== 'hide' || !G.player || G.player.caught || G.painting) return;
   G.painting = true; input.allowMove = false; input.releaseJoy();
   show('paintbar'); setActions(false);
   document.body.classList.add('painting');
@@ -498,6 +552,7 @@ function enterPaint() {
 function exitPaint(silent = false) {
   if (!G.painting) return;
   G.painting = false; input.cancelAll(); show('paintbar', false);
+  if (G.mode === 'party' && P.paintDirty) sendPaint(true);
   document.body.classList.remove('painting');
   if (G.state === 'hide' || G.state === 'seek') setActions(true);
   cam.want = 4.2; cam.min = 1.4;
@@ -543,7 +598,7 @@ function renderPoses() {
   }
 }
 function pushUndo() { if (!G.player) return; G.undo.push(G.player.snapshot()); if (G.undo.length > 20) G.undo.shift(); }
-function undo() { const s = G.undo.pop(); if (s) { G.player.restore(s); sound.play('click'); } }
+function undo() { const s = G.undo.pop(); if (s) { G.player.restore(s); markPaint(); sound.play('click'); } }
 
 function rayFrom(x, y) {
   raycaster.setFromCamera(new THREE.Vector2(x / window.innerWidth * 2 - 1, -(y / window.innerHeight) * 2 + 1), camera);
@@ -564,7 +619,7 @@ function strokeTo(point) {
     for (let i = 1; i <= n; i++) p.dab(_v.lerpVectors(strokeLast, point, i / n), r, G.color, 1);
     strokeLast.copy(point);
   }
-  p.flush();
+  p.flush(); markPaint();
   if (G.clock - dabSound > 0.09) { sound.play('dab'); dabSound = G.clock; }
   if (Math.random() < 0.3) fx.burstAt(point, G.color, 2, 0.8);
 }
@@ -576,7 +631,7 @@ function dropperAt(x, y) {
   if (!hit) return;
   const out = [0, 0, 0]; sampleHit(hit, out);
   setColor(out);
-  sound.play('dropper');
+  sound.play('dropper'); quests.add('pick');
   screenPop(x, y, 'drop', '', 700);
   const el = labelLayer.lastChild; if (el) el.style.background = rgbToHex(out);
   setTool('brush');
@@ -590,7 +645,7 @@ function snap() {
   pushUndo();
   const cap = vision.captureCamo(p, camera.position.clone(), 22, G.hideFromCapture(), 1.4);
   const cols = p.projectColors(cap.pixels, cap.w, cap.h, cap.camera, { noise: 10, avgMix: 0.12 });
-  p.applyColors(cols, 0.9);
+  p.applyColors(cols, 0.9); markPaint();
   G.snaps--; renderColors();
   $('flash').classList.remove('go'); void $('flash').offsetWidth; $('flash').classList.add('go');
   sound.play('snap');
@@ -613,17 +668,18 @@ input.on('tap', (x, y) => {
     if (G.tool === 'dropper') dropperAt(x, y);
     else if (G.tool === 'fill') {
       const hit = hitPlayer(x, y);
-      if (hit) { pushUndo(); G.player.fillGroup(hit.object.userData.part, G.color); G.player.flush(); sound.play('splat'); fx.burstAt(hit.point, G.color, 14); renderHiders(); }
+      if (hit) { pushUndo(); G.player.fillGroup(hit.object.userData.part, G.color); G.player.flush(); markPaint(); sound.play('splat'); fx.burstAt(hit.point, G.color, 14); renderHiders(); }
     }
     return;
   }
-  if (G.mode === 'seek' && G.state === 'seek') tagAt(x, y);
+  if ((G.mode === 'seek' || (G.mode === 'party' && G.role === 'seeker')) && G.state === 'seek') tagAt(x, y);
 });
 input.on('key', (k, e) => {
   sound.init();
   if (k === 'escape') { if (G.painting) exitPaint(); else if (G.state === 'hide' || G.state === 'seek' || G.state === 'intro') togglePause(); return; }
   if (G.paused) return;
-  if (G.mode === 'hide') {
+  if (k === 't') taunt();
+  if (G.mode === 'hide' || (G.mode === 'party' && G.role === 'hider')) {
     if (k === ' ') jump();
     if (k === 'e') G.painting ? exitPaint() : enterPaint();
     if (k === 'q') cyclePose();
@@ -644,7 +700,8 @@ function updateRobot(dt) {
   _move.set(fwdX * -my + rX * mx, 0, fwdZ * -my + rZ * mx);
   if (!r.vel) r.vel = new THREE.Vector3();
   const acc = 1 - Math.exp(-dt * 10);
-  r.vel.x += (_move.x * 4.4 - r.vel.x) * acc; r.vel.z += (_move.z * 4.4 - r.vel.z) * acc;
+  const rs = 4.4 * sprintFactor(dt, _move.lengthSq() > 0.01, r.pos);
+  r.vel.x += (_move.x * rs - r.vel.x) * acc; r.vel.z += (_move.z * rs - r.vel.z) * acc;
   r.pos.x += r.vel.x * dt; r.pos.z += r.vel.z * dt;
   G.stage.resolve(r.pos, 0.48 * SEEKER_SCALE, 1.8 * SEEKER_SCALE, 0.62);
   if (_move.lengthSq() > 0.01) r.turnTo(Math.atan2(_move.x, _move.z), dt, 9);
@@ -655,6 +712,8 @@ function updateRobot(dt) {
 function tagAt(x, y) {
   if (G.clock - (G.lastTag || 0) < 0.35) return;
   G.lastTag = G.clock;
+  if (G.mode === 'party') return partyTag(x, y);
+  G.robot.swing(); sound.play('bonk');
   const live = G.bots.filter(b => !b.cham.caught);
   const objs = [...G.stage.pickables]; for (const b of live) objs.push(...b.cham.meshes);
   const hit = rayFrom(x, y).intersectObjects(objs, false)[0];
@@ -668,11 +727,31 @@ function tagAt(x, y) {
   } else {
     G.phaseT -= 3; G.stats.misses++;
     sound.play('miss'); screenPop(x, y, 'ripple miss', '', 600); screenPop(x, y - 30, 'float', '-3s', 1000);
+    // a hider right next to a wrong tap gets nervous and runs for it
+    const near = live.filter(b => b.state === 'hidden' && b.root.position.distanceTo(hit.point) < 2.8)
+      .sort((a, b) => a.root.position.distanceTo(hit.point) - b.root.position.distanceTo(hit.point));
+    if (near.length && G.rand() < 0.6) boltBot(near[0]);
   }
 }
 
+function boltBot(b, spot) {
+  if (!spot) {
+    const avoid = G.bots.filter(o => o !== b).map(o => ({ x: o.spot.x, z: o.spot.z }));
+    avoid.push({ x: G.robot ? G.robot.pos.x : 0, z: G.robot ? G.robot.pos.z : 0 }, { x: b.spot.x, z: b.spot.z });
+    spot = G.stage.pickSpots(1, G.rand, avoid)[0];
+  }
+  if (!spot) return null;
+  b.bolt(spot); sound.play('eek'); feed(`${b.name} is running away! Catch them!`);
+  G.shake = Math.max(G.shake || 0, 0.25);
+  return spot;
+}
+
 function found(bot, point) {
-  const c = bot.cham; c.caught = true; bot.state = 'caught';
+  const c = bot.cham; c.caught = true;
+  if (bot.running) { bot.running = false; G.stats.runners = (G.stats.runners || 0) + 1; quests.add('runner'); feed(`Caught ${bot.name} on the run! +10 coins`); }
+  bot.state = 'caught';
+  G.shake = Math.max(G.shake || 0, 0.35);
+  if (G.mode === 'seek') quests.add('find');
   fx.beam(G.robot.eye, point, '#5ff2ff', 0.5);
   fx.bubble(c.root); fx.confetti(point, 30);
   sound.play('found'); feed(`Found ${bot.name}!`); G.stats.found++;
@@ -706,6 +785,7 @@ function onCatch(seeker, h) {
   fx.bubble(h.root);
   sound.play('caught');
   if (h === G.player) {
+    G.shake = 0.6;
     feed('A seeker found you!');
     exitPaint(true);
     G.state = 'caught'; G.caughtT = 2.4;
@@ -716,7 +796,18 @@ function onCatch(seeker, h) {
   }
   renderHiders();
 }
-function onSpot(seeker, h) { if (h === G.player) { sound.play('spotted'); if (navigator.vibrate) navigator.vibrate(120); } }
+function onSpot(seeker, h) {
+  if (h !== G.player) return;
+  sound.play('spotted'); if (navigator.vibrate) navigator.vibrate(120);
+  G.shake = Math.max(G.shake || 0, 0.4);
+  announce('Spotted!', isTouch ? 'Run! Hold Run and get out of its sight.' : 'Run! Hold Shift and get out of its sight.', 'seek');
+}
+function onEscape(seeker, h) {
+  if (h !== G.player) return;
+  G.stats.escapes = (G.stats.escapes || 0) + 1; quests.add('escape');
+  sound.play('coin'); feed('You got away! +15 coins');
+  announce('You got away!', 'Find a new spot and hold still.', 'hide');
+}
 
 // ---------------------------------------------------------------- phases
 function beginSeekPhase() {
@@ -727,11 +818,39 @@ function beginSeekPhase() {
   G.state = 'seek'; G.phaseT = D.seek;
   $('phaseLabel').textContent = 'Seekers are searching';
   $('btnReady').style.display = 'none'; $('btnPaint').disabled = true; $('btnPaint').style.display = 'none';
+  $('btnTaunt').style.display = '';
+  G.stats.camo80 = (G.camoNow || 0) >= 0.8;
   announce('Ready or not!', 'Hold still. Seekers notice anything that moves.', 'seek');
   sound.play('go'); sound.music('seek');
   G.stats.camoAtSeek = G.camoNow || 0;
   tip('freeze', 'Freeze! Moving or changing pose while a seeker looks your way gets you spotted fast.', 6);
   renderHiders();
+}
+
+// coins, XP and level-ups shown on the results card
+let questDone = [];
+quests.onDone((q) => { questDone.push(q); sound.play('quest'); if (G.state !== 'menu') feed(`Quest done: ${q.text}!`); renderQuestBadge(); });
+function finishRewards(coins) {
+  const before = levelInfo(save.xp);
+  const xp = 15 + coins;
+  save.xp += xp; save.coins += coins;
+  const after = levelInfo(save.xp);
+  let bonus = 0;
+  for (let lv = before.lv + 1; lv <= after.lv; lv++) bonus += levelReward(lv);
+  save.coins += bonus; persist(); renderCoins(); refreshName();
+  $('resCoins').innerHTML = `<span class="coin"></span>+${coins + bonus} coins`;
+  $('resRank').textContent = '';
+  $('resLv').textContent = 'Level ' + after.lv;
+  $('resXpGain').textContent = '+' + xp + ' XP';
+  const fill = $('resXpFill');
+  fill.style.transition = 'none'; fill.style.width = (after.lv > before.lv ? 0 : before.into / before.need * 100) + '%';
+  setTimeout(() => { fill.style.transition = ''; fill.style.width = (after.into / after.need * 100) + '%'; }, 900);
+  const notes = [];
+  if (after.lv > before.lv) { notes.push(`Level up! You are level ${after.lv} now (+${bonus} coins)`); setTimeout(() => sound.play('level'), 1200); }
+  for (const q of questDone) notes.push(`Quest done: ${q.text}. Claim ${q.reward} coins in Quests!`);
+  questDone = [];
+  $('resQuest').textContent = notes.join(' ');
+  return coins + bonus;
 }
 
 function endRound(win) {
@@ -759,17 +878,29 @@ function endRound(win) {
     list.push(['Wrong taps', String(S.misses)]);
     if (f < total) for (const b of G.bots) if (!b.cham.caught) b.reveal = true;
   }
+  const gained = Math.max(0, n - (save.stars[key] || 0));
   if (n > (save.stars[key] || 0)) { save.stars[key] = n; persist(); }
   // coins
   let coins = 10 + n * 10;
-  if (G.mode === 'hide') coins += (!G.player.caught ? 30 : 0) + Math.floor(S.seekSurvived / 4);
-  else coins += S.found * 6 + (S.found === G.bots.length ? 20 : 0);
+  if (G.mode === 'hide') {
+    const alive = !G.player.caught;
+    coins += (alive ? 30 : 0) + Math.floor(S.seekSurvived / 4) + (S.escapes || 0) * 15 + (alive ? Math.min(10, S.taunts || 0) * 4 : 0);
+    if (S.taunts) list.push(['Taunts', alive ? `${S.taunts} (+${Math.min(10, S.taunts) * 4} coins)` : String(S.taunts)]);
+    if (S.escapes) list.push(['Escaped a chase', `${S.escapes} (+${S.escapes * 15} coins)`]);
+  } else {
+    coins += S.found * 6 + (S.found === G.bots.length ? 20 : 0) + (S.runners || 0) * 10;
+    if (S.runners) list.push(['Caught on the run', `${S.runners} (+${S.runners * 10} coins)`]);
+  }
   if (st.big) coins = Math.round(coins * 1.3);
-  coins = Math.min(200, coins);
-  save.coins += coins; persist(); renderCoins();
-  $('resCoins').innerHTML = `<span class="coin"></span>+${coins} coins`;
-  $('resRank').textContent = '';
+  coins = Math.min(250, coins);
   const won = G.mode === 'hide' ? !G.player.caught : S.found === G.bots.length;
+  // quests
+  if (G.mode === 'hide' && won) quests.add('survive');
+  if (G.mode === 'hide' && S.camo80) quests.add('camo');
+  if (st.big) quests.add('big');
+  if (gained) quests.add('stars', gained);
+  quests.add('coins', coins);
+  finishRewards(coins);
   submitRound(G.mode, won, coins, S.found).then(rank => { if (rank && G.state === 'end') $('resRank').textContent = `${online.me ? online.me.name : 'You'}, you're #${rank} on the coins leaderboard!`; });
   $('resStars').innerHTML = stars(n);
   $('resStats').innerHTML = list.map(([a, b]) => `<li><span>${a}</span><b>${b}</b></li>`).join('');
@@ -782,23 +913,523 @@ function endRound(win) {
 function togglePause(force) {
   const on = force !== undefined ? force : !G.paused;
   if (!['hide', 'seek', 'intro', 'count', 'caught'].includes(G.state)) return;
+  if (G.mode === 'party') { show('pause', on); input.cancelAll(); return; }   // a shared round never stops
   G.paused = on; show('pause', on); input.cancelAll();
   if (on) sound.play('click');
 }
 
+// ---------------------------------------------------------------- play with friends
+// One player is the seeker robot, everyone else hides. Each computer runs its
+// own player and shows the others from the messages they send. The first
+// player in the room (by join time) is the host: it starts rounds, keeps the
+// clock and decides when a round ends.
+const P = { room: null, code: '', peers: new Map(), round: null, lobbyMap: 0, next: 0, hiT: 0, sendT: 0, lastSent: '', timeT: 0, paintDirty: false, paintT: 0, joinedAt: 0, watching: false };
+const PCOLORS = ['#ff4f8b', '#3e86f5', '#45c48b', '#ffb020', '#9a6cf0', '#23b5a5', '#e94f4f', '#ff7fb0'];
+const myPid = Math.random().toString(36).slice(2, 10);
+const safeName = (n) => { const t = cleanName(n).slice(0, 16); return t && (isDefaultName(t) || !nameError(t)) ? t : 'Player'; };
+const myName = () => (online.me ? online.me.name : 'Player');
+function partySend(ev, d) { if (P.room) P.room.send(ev, d); }
+function myProfile() { return { id: myPid, n: myName(), h: save.hat || '', r: save.robot, t0: P.joinedAt, lv: levelInfo(save.xp).lv, ir: P.round ? 1 : 0 }; }
+function roster() {
+  const now = performance.now(); const list = [{ ...myProfile(), me: true }];
+  for (const p of P.peers.values()) if (now - p.last < 15000) list.push(p);
+  list.sort((a, b) => a.t0 - b.t0 || (a.id < b.id ? -1 : 1));
+  return list.slice(0, 8);
+}
+const isHost = () => roster()[0].id === myPid;
+const peerName = (id) => (id === myPid ? myName() : (P.peers.get(id) || {}).n || 'Someone');
+function lobbyMsg(t) { $('lobbyMsg').textContent = t; }
+
+function openPartyModal(msg = '') {
+  sound.init(); show('partyM');
+  $('partyMsg').textContent = msg; $('partyMsg').style.color = msg ? '#d6304f' : '';
+  ensureJoined();
+}
+async function joinRoom(code) {
+  leaveRoom(true);
+  P.code = code; P.joinedAt = Date.now(); P.peers.clear(); P.round = null; P.next = 0; P.lobbyMap = G.stageIdx; P.watching = false;
+  $('partyMsg').style.color = ''; $('partyMsg').textContent = 'Connecting';
+  $('btnCreate').disabled = $('btnJoin').disabled = true;
+  const room = new Room(code); P.room = room;
+  room.on('hi', onHi).on('bye', d => d && removePeer(d.id, true)).on('lobby', onLobby).on('start', onStart)
+    .on('s', onState).on('paint', onPaint).on('ready', onReady).on('phase', onPhase).on('time', onTime)
+    .on('tag', onTag).on('miss', onMiss).on('bolt', onBolt).on('taunt', onTaunt).on('end', onEnd)
+    .on('_status', st => { if (st === 'lost') { lobbyMsg('Connection lost. Trying again'); feed('Connection lost. Trying again'); } });
+  const ok = await room.connect();
+  $('btnCreate').disabled = $('btnJoin').disabled = false;
+  if (P.room !== room) return;
+  if (!ok) { room.close(); P.room = null; $('partyMsg').textContent = "Can't reach online rooms right now. Check your internet and try again."; $('partyMsg').style.color = '#d6304f'; return; }
+  show('partyM', false); show('lobby');
+  try { const u = new URL(location.href); u.searchParams.set('room', code); history.replaceState(null, '', u); } catch { /* ignore */ }
+  sound.music('lobby'); sound.play('join');
+  P.hiT = performance.now(); sendHi(); renderLobby();
+}
+function leaveRoom(silent) {
+  if (!P.room) return;
+  P.room.send('bye', { id: myPid }); const r = P.room; setTimeout(() => r.close(), 150);
+  P.room = null; P.peers.clear(); P.round = null; P.watching = false;
+  show('lobby', false);
+  try { const u = new URL(location.href); u.searchParams.delete('room'); history.replaceState(null, '', u); } catch { /* ignore */ }
+  if (!silent) sound.play('leave');
+}
+function sendHi() { partySend('hi', myProfile()); }
+function sendLobby() { partySend('lobby', { from: myPid, map: P.lobbyMap, next: P.next }); }
+
+function onHi(d) {
+  if (!d || d.id === myPid || typeof d.id !== 'string') return;
+  const isNew = !P.peers.has(d.id);
+  P.peers.set(d.id, { id: d.id, n: safeName(d.n), h: HATS[d.h] ? d.h : '', r: SKINS[d.r] ? d.r : 'navy', t0: +d.t0 || 0, lv: d.lv | 0, ir: !!d.ir, last: performance.now() });
+  if (isNew) { sound.play('join'); if (!P.round) lobbyMsg(`${safeName(d.n)} joined!`); sendHi(); if (isHost() && !P.round) sendLobby(); }
+  renderLobby();
+}
+function removePeer(id, said) {
+  const p = P.peers.get(id); if (!p) return;
+  P.peers.delete(id); sound.play('leave');
+  if (P.round) {
+    const e = P.round.ents.get(id);
+    if (e && e.fig) { scene.remove(e.fig.root); e.fig.caught = true; e.fig.left = true; G.hiders = G.hiders.filter(h => h !== e.fig); dropLabel('mate' + id); renderHiders(); }
+    P.round.ents.delete(id);
+    feed(`${p.n} left the room`);
+  } else lobbyMsg(`${p.n} left`);
+  renderLobby();
+}
+function pruneP() { const now = performance.now(); for (const p of [...P.peers.values()]) if (now - p.last > 15000) removePeer(p.id); }
+function onLobby(d) {
+  if (!d) return;
+  const r = roster(); if (r[0].id !== d.from) return;
+  P.lobbyMap = clamp(d.map | 0, 0, STAGES.length - 1); P.next = d.next | 0;
+  renderLobby();
+}
+
+function renderLobby() {
+  if (!P.room) return;
+  const r = roster();
+  if (!r.some(p => p.me)) { leaveRoom(true); show('lobby', false); openPartyModal('That room is full. Up to 8 players can play together.'); return; }
+  $('lobbyCode').textContent = P.code;
+  const host = r[0]; const iAmHost = host.me; const sk = r[P.next % r.length];
+  $('plist').innerHTML = r.map((p, i) => `<li class="${p.me ? 'me' : ''}"><span class="av" style="background:${PCOLORS[i % 8]}">${esc(p.n.charAt(0).toUpperCase())}</span><span class="nm">${esc(p.n)}${p.me ? ' (you)' : ''}</span>${p === host ? '<em>Host</em>' : ''}${p.id === sk.id ? '<em class="sk">Seeker</em>' : ''}</li>`).join('')
+    + (r.length < 2 ? '<li class="empty">Waiting for friends</li>' : '');
+  $('lobbyMap').textContent = STAGES[P.lobbyMap].name;
+  $('mapPrev').disabled = !iAmHost || P.lobbyMap <= 0; $('mapNext').disabled = !iAmHost || P.lobbyMap >= STAGES.length - 1;
+  const busy = r.some(p => p.ir);
+  $('btnStartRound').style.display = iAmHost ? '' : 'none';
+  $('btnStartRound').disabled = r.length < 2 || busy;
+  if (P.watching || busy) lobbyMsg('A round is being played. You can join the next one.');
+  else if (r.length < 2) lobbyMsg('Send the code to a friend. You need at least 2 players.');
+  else if (!iAmHost) lobbyMsg(`Waiting for ${host.n} to start the round`);
+  else if (!$('lobbyMsg').textContent || /^(Waiting|Send the code|A round)/.test($('lobbyMsg').textContent)) lobbyMsg('Everyone here? Start the round!');
+}
+
+function hostStartRound() {
+  const r = roster(); if (!isHost() || r.length < 2 || P.round) return;
+  const sk = r[P.next % r.length]; const def = STAGES[P.lobbyMap];
+  const hiders = r.filter(p => p.id !== sk.id).map(p => p.id);
+  const msg = { from: myPid, seed: (Math.random() * 1e9) | 0, map: P.lobbyMap, seeker: sk.id, hiders, bots: Math.max(0, Math.min(3, 4 - hiders.length)), hide: def.diff.hide, seek: def.diff.seekTime };
+  P.next++;
+  partySend('start', msg); onStart(msg);
+}
+function onStart(d) {
+  if (!d || !P.room || (P.round && P.round.seed === d.seed)) return;
+  P.next = Math.max(P.next, ((roster().findIndex(p => p.id === d.seeker) + 1) || P.next));
+  if (d.seeker !== myPid && !(d.hiders || []).includes(myPid)) { P.watching = true; renderLobby(); return; }
+  beginPartyRound(d);
+}
+
+function beginPartyRound(d) {
+  for (const id of ['lobby', 'partyM', 'menu', 'results', 'pause', 'nameM', 'boardM', 'shopM', 'questM']) show(id, false);
+  sound.init();
+  P.watching = false;
+  P.round = { ...d, phase: 'hide', caught: new Set(), ready: new Set(), ents: new Map(), pings: [], over: false, foundHumans: 0, foundBots: 0 };
+  loadStage(clamp(d.map | 0, 0, STAGES.length - 1)); clearEntities();
+  const st = G.stage; const def = st.def; const spawn = def.spawn, dock = def.dock;
+  G.mode = 'party'; G.role = d.seeker === myPid ? 'seeker' : 'hider'; G.paused = false;
+  G.diff = { ...def.diff, hide: d.hide }; G.rand = rng(d.seed & 0xffffff);
+  G.stats = { maxSusp: 0, camoAtSeek: 0, seekSurvived: 0, misses: 0, found: 0, botsCaught: 0, taunts: 0, escapes: 0 };
+  G.undo = []; G.snaps = hasUp('snap') ? 3 : 2; G.painting = false; G.tool = 'brush';
+  G.stam = 1; G.tired = false; tauntCool = 0; G.shake = 0; P.paintDirty = false; P.lastSent = '';
+  let uid = 1;
+  // computer hiders fill the room: the same on every computer
+  const hatKeys = Object.keys(HATS); const names = shuffle(BOT_NAMES.slice());
+  const spots = st.pickSpots(d.bots, G.rand, [{ x: spawn.x, z: spawn.z }, { x: dock.x, z: dock.z }]);
+  spots.forEach((spot, i) => {
+    const q = def.diff.seekQ[0] + (def.diff.seekQ[1] - def.diff.seekQ[0]) * G.rand();
+    const b = new BotHider({ name: names[i], seed: i + 1, quality: q, stage: st, spot });
+    b.idx = i; b.cham.uid = uid++; b.state = 'pending';
+    if (G.rand() < 0.45) b.cham.setHat(hatKeys[Math.floor(G.rand() * hatKeys.length)]);
+    scene.add(b.root); G.bots.push(b); G.hiders.push(b.cham); b.settle();
+  });
+  G.bakeIdx = 0;
+  d.hiders.forEach((id, i) => {
+    const nn = st.nearestNode(spawn.x + (i - (d.hiders.length - 1) / 2) * 1.3, spawn.z) || spawn;
+    if (id === myPid) {
+      const p = new Figure({ name: 'You', isPlayer: true });
+      p.uid = uid++; p.root.position.set(nn.x, 0, nn.z); p.root.rotation.y = Math.PI;
+      p.vel = new THREE.Vector3(); p.onGround = true; p.lastMove = 0;
+      p.setHat(save.hat); p.quietFeet = hasUp('quiet');
+      scene.add(p.root); G.player = p; G.hiders.push(p);
+    } else {
+      const pr = P.peers.get(id) || {};
+      const f = new Figure({ name: pr.n || 'Friend' }); f.uid = uid++; f.netId = id; f.setHat(pr.h || null);
+      f.root.position.set(nn.x, 0, nn.z); f.root.rotation.y = Math.PI;
+      scene.add(f.root); G.hiders.push(f);
+      P.round.ents.set(id, { fig: f, x: nn.x, y: 0, z: nn.z, r: Math.PI, m: 0 });
+    }
+  });
+  const sn = st.nearestNode(dock.x, dock.z) || dock;
+  if (G.role === 'seeker') {
+    const r = new Seeker({ controlled: true, name: 'You' });
+    r.pos.set(sn.x, 0, sn.z); r.yaw = Math.PI; r.setEye('calm'); r.setSkin(save.robot);
+    scene.add(r.root); G.robot = r;
+  } else {
+    const pr = P.peers.get(d.seeker) || {};
+    const r = new Seeker({ name: pr.n || 'Seeker' }); r.netId = d.seeker;
+    r.pos.set(sn.x, 0, sn.z); r.yaw = Math.PI; r.setEye('off'); r.setSkin(pr.r || 'navy'); r.hammer.visible = true;
+    scene.add(r.root); G.netSeeker = r; vision.hideList.push(r.root);
+    P.round.ents.set(d.seeker, { seeker: r, x: sn.x, y: 0, z: sn.z, r: Math.PI, m: 0 });
+  }
+  // HUD
+  show('hud'); setActions(true);
+  const hider = G.role === 'hider';
+  for (const [id, on] of [['btnReady', hider], ['btnPaint', hider], ['btnPose', hider], ['btnJump', hider], ['btnScan', false], ['btnTaunt', false], ['btnSprint', true], ['meter', hider]]) $(id).style.display = on ? '' : 'none';
+  $('btnReady').disabled = false; $('btnReady').textContent = "I'm hidden"; $('btnPaint').disabled = false;
+  $('crosshair').style.display = 'none';
+  $('phaseLabel').parentElement.classList.remove('hurry');
+  $('phaseLabel').textContent = hider ? 'Hide and paint' : 'Hiders are hiding';
+  G.phaseT = d.hide; $('phaseTime').textContent = fmt(d.hide);
+  sound.music('hide');
+  if (hider) {
+    G.state = 'intro'; G.introT = 0; G.diff.hide = d.hide;
+    announce('Hide!', `${peerName(d.seeker)} is the seeker. Paint yourself to blend in!`, 'hide');
+    sound.play('whoosh');
+  } else {
+    G.state = 'hide';
+    cam.yaw = 0; cam.pitch = 0.36; cam.want = cam.dist = 4.4;
+    show('blind'); $('blindMsg').textContent = 'The hiders are painting themselves. No peeking!';
+  }
+  renderHiders();
+}
+
+// ---- every frame
+function partyTick(dt) {
+  if (!P.room) return;
+  // say hello every few seconds of real time, so slow computers stay in the room
+  const nowMs = performance.now();
+  if (nowMs - P.hiT > 2500) { P.hiT = nowMs; sendHi(); pruneP(); if (isHost() && !P.round) sendLobby(); if (!P.round && $('lobby').classList.contains('show')) renderLobby(); }
+  if (!P.round || P.round.over) return;
+  // my position, a few times a second while it changes
+  P.sendT -= dt;
+  if (P.sendT <= 0) {
+    let d = null;
+    if (G.role === 'hider' && G.player) { const p = G.player, q = p.root.position; d = { id: myPid, x: +q.x.toFixed(2), y: +q.y.toFixed(2), z: +q.z.toFixed(2), r: +p.root.rotation.y.toFixed(2), p: POSE_ORDER.indexOf(p.pose), m: p.movingRecently ? 1 : 0 }; }
+    else if (G.robot) { const r = G.robot; d = { id: myPid, x: +r.pos.x.toFixed(2), y: 0, z: +r.pos.z.toFixed(2), r: +r.yaw.toFixed(2), m: r.vel && r.vel.lengthSq() > 0.05 ? 1 : 0 }; }
+    if (d) {
+      const k = JSON.stringify(d);
+      if (k !== P.lastSent || P.sendT < -0.9) { partySend('s', d); P.lastSent = k; P.sendT = 0.16; }
+      else P.sendT = 0;
+    }
+  }
+  // paint: a small preview while painting, the full picture when done
+  if (G.role === 'hider' && G.player && P.paintDirty) { P.paintT -= dt; if (P.paintT <= 0 && G.painting) sendPaint(false); }
+  // the host keeps the clock
+  if (isHost()) {
+    P.timeT -= dt;
+    if (P.timeT <= 0) { P.timeT = 1; partySend('time', { n: P.round.seed, ph: P.round.phase, t: +G.phaseT.toFixed(1) }); }
+    hostCheck();
+  }
+}
+function markPaint() { if (G.mode === 'party') { P.paintDirty = true; if (P.paintT <= 0) P.paintT = 1.2; } }
+function sendPaint(full) {
+  if (!G.player || !P.round) return;
+  P.paintDirty = false; P.paintT = 2.5;
+  partySend('paint', { id: myPid, h: save.hat || '', img: G.player.paintImage(full ? 0.82 : 0.6, full ? 1 : 0.5) });
+}
+
+function updateRemote(dt) {
+  if (!P.round) return;
+  const k = 1 - Math.exp(-dt * 12);
+  for (const [id, e] of P.round.ents) {
+    if (e.fig) {
+      const f = e.fig; const q = f.root.position;
+      const before = q.clone();
+      q.x += (e.x - q.x) * k; q.y += (e.y - q.y) * k; q.z += (e.z - q.z) * k;
+      let dy = e.r - f.root.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); f.root.rotation.y += dy * k;
+      const moved = before.distanceTo(q) / Math.max(dt, 1e-3);
+      f.movingRecently = !!e.m; if (e.m) f.lastMove = G.clock;
+      f.update(dt, { moving: moved > 0.3, speed: moved, frozen: G.state === 'seek' && !e.m });
+    } else if (e.seeker) {
+      const s = e.seeker; s.pos.x += (e.x - s.pos.x) * k; s.pos.z += (e.z - s.pos.z) * k;
+      let dy = e.r - s.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); s.yaw += dy * k;
+      s.animate(dt);
+    }
+  }
+}
+
+function updatePartyHide(dt) {
+  G.phaseT -= dt;
+  if (G.bakeIdx < G.bots.length) G.bots[G.bakeIdx++].hideNow(G);
+  updateRemote(dt);
+  for (const b of G.bots) b.cham.update(dt, { frozen: true });
+  if (G.role === 'hider') {
+    updatePlayer(dt); updateCamera(dt, playerFocus()); updateCamoMeter(dt);
+  } else {
+    G.robot.animate(dt); updateCamera(dt, playerFocus());
+    $('blindT').textContent = fmt(G.phaseT);
+    const br = P.round.hiders.filter(id => id === myPid || P.peers.has(id)).map(id => `<span class="${P.round.ready.has(id) ? 'on' : ''}">${esc(peerName(id))}</span>`).join('');
+    if ($('blindReady').dataset.h !== br) { $('blindReady').innerHTML = br; $('blindReady').dataset.h = br; }
+  }
+  phaseClock(15, 0.5);
+}
+function phaseClock(hurry, maxI) {
+  const t = Math.ceil(G.phaseT);
+  $('phaseTime').textContent = fmt(G.phaseT);
+  $('phaseLabel').parentElement.classList.toggle('hurry', G.phaseT < 10);
+  if (G.phaseT < 10 && G.phaseT > 0 && t !== lastTick) { lastTick = t; sound.play('tick'); }
+  sound.setIntensity(G.phaseT < hurry ? maxI * (1 - G.phaseT / hurry) : 0);
+}
+
+function updatePartySeek(dt) {
+  G.phaseT -= dt;
+  updateRemote(dt); updateBots(dt);
+  if (G.role === 'hider') {
+    const p = G.player;
+    if (!p.caught) { updatePlayer(dt); G.stats.seekSurvived += dt; updateCamera(dt, playerFocus()); }
+    else { p.update(dt, {}); const s = G.netSeeker; updateCamera(dt, s ? s.pos.clone().add(new THREE.Vector3(0, 1.6, 0)) : playerFocus()); }
+    // how close is the seeker?
+    const s = G.netSeeker;
+    if (s && !p.caught) {
+      const q = p.root.position; const dx = q.x - s.pos.x, dz = q.z - s.pos.z; const d = Math.hypot(dx, dz);
+      const facing = (Math.sin(s.yaw) * dx + Math.cos(s.yaw) * dz) / Math.max(d, 0.01);
+      const m = clamp((13 - d) / 10, 0, 1) * (facing > 0.4 ? 1 : 0.55);
+      setMeter(m > 0.6 ? 'The seeker is close! Freeze!' : m > 0.25 ? 'The seeker is nearby' : 'The seeker is far away', m, m > 0.6 ? 'danger' : m > 0.25 ? 'warn' : '');
+      $('meterVal').textContent = '';
+    } else if (p.caught) { setMeter('Found! Watch the seeker', 1, 'danger'); $('meterVal').textContent = ''; }
+  } else { updateRobot(dt); updateCamera(dt, playerFocus()); }
+  P.round.pings = P.round.pings.filter(pg => pg.until > G.clock);
+  phaseClock(20, 1);
+}
+
+// ---- host decisions
+function hostCheck() {
+  const R = P.round; if (!R || R.over) return;
+  const present = (id) => id === myPid || P.peers.has(id);
+  if (!present(R.seeker)) return hostEnd('hiders', 'The seeker left the room.');
+  const live = G.hiders.filter(h => !h.caught && !h.left);
+  if (!live.length) return hostEnd(R.phase === 'seek' ? 'seeker' : 'hiders', R.phase === 'seek' ? '' : 'Everyone left.');
+  if (R.phase === 'hide') {
+    const humans = R.hiders.filter(present);
+    if (G.phaseT <= 0 || (humans.length && humans.every(id => R.ready.has(id)))) hostBeginSeek();
+  } else if (R.phase === 'seek' && G.phaseT <= 0) hostEnd('hiders', '');
+}
+function hostBeginSeek() { const t = P.round.seek; partySend('phase', { n: P.round.seed, ph: 'seek', t }); partyBeginSeek(t); }
+function hostEnd(win, reason) { const R = P.round; if (!R || R.over) return; partySend('end', { n: R.seed, win, reason }); partyEnd({ win, reason }); }
+
+// ---- messages
+function forRound(d) { return P.round && d && d.n === P.round.seed && !P.round.over; }
+function seen(id) { const p = P.peers.get(id); if (p) p.last = performance.now(); }
+function onState(d) {
+  if (d) seen(d.id);
+  if (!P.round || !d) return; const e = P.round.ents.get(d.id); if (!e) return;
+  e.x = +d.x || 0; e.y = +d.y || 0; e.z = +d.z || 0; e.r = +d.r || 0; e.m = d.m ? 1 : 0;
+  if (e.fig && POSE_ORDER[d.p] && e.fig.pose !== POSE_ORDER[d.p]) e.fig.setPose(POSE_ORDER[d.p]);
+}
+function onPaint(d) {
+  if (!P.round || !d || typeof d.img !== 'string' || !d.img.startsWith('data:image/') || d.img.length > 400000) return;
+  const e = P.round.ents.get(d.id); if (!e || !e.fig) return;
+  const hat = HATS[d.h] ? d.h : null;
+  if ((e.fig.hat || null) !== hat) e.fig.setHat(hat);
+  e.fig.applyImage(d.img).then(() => renderHiders());
+}
+function onReady(d) {
+  if (!P.round || !d) return; P.round.ready.add(d.id);
+  if (G.role === 'hider' && d.id !== myPid) feed(`${peerName(d.id)} is hidden`);
+  updateReadyBtn();
+}
+function updateReadyBtn() {
+  if (G.mode !== 'party' || G.role !== 'hider' || !P.round) return;
+  if (!P.round.ready.has(myPid)) return;
+  const hum = P.round.hiders.filter(id => id === myPid || P.peers.has(id));
+  $('btnReady').textContent = `Waiting for others ${hum.filter(id => P.round.ready.has(id)).length}/${hum.length}`;
+  $('btnReady').disabled = true;
+}
+function onPhase(d) { if (forRound(d) && d.ph === 'seek') partyBeginSeek(+d.t || P.round.seek); }
+function onTime(d) {
+  if (!forRound(d) || d.ph !== P.round.phase) return;
+  if (Math.abs(G.phaseT - d.t) > 0.6) G.phaseT = +d.t;
+}
+function onTag(d) { if (P.round && d && !P.round.over) { if (G.netSeeker) G.netSeeker.swing(); applyTag(d.who, d.by); } }
+function onMiss(d) { if (P.round && P.round.phase === 'seek') { G.phaseT -= 3; if (G.netSeeker) { G.netSeeker.swing(); sound.play('bonk'); } } }
+function onBolt(d) {
+  if (!P.round || !d || !d.spot) return; const b = G.bots[d.b | 0]; if (!b || b.cham.caught) return;
+  const s = d.spot; b.bolt({ x: +s.x, y: +s.y || 0, z: +s.z, kind: s.kind, against: Array.isArray(s.against) ? s.against : null });
+  sound.play('eek'); feed(`${b.name} is running away!`);
+}
+function onTaunt(d) {
+  if (!P.round || !d) return;
+  const pos = new THREE.Vector3(+d.x || 0, +d.y || 0, +d.z || 0);
+  const me = G.robot ? G.robot.pos : G.player ? G.player.root.position : pos;
+  if (pos.distanceTo(me) < 30) sound.play('taunt' + ((d.k | 0) % 4));
+  tauntFx(pos);
+  if (G.role === 'seeker') { P.round.pings.push({ pos, until: G.clock + 2.2 }); feed('A hider taunted you! Listen...'); }
+}
+function onEnd(d) { if (forRound(d)) partyEnd(d); }
+
+function partyBeginSeek(t) {
+  const R = P.round; if (!R || R.phase !== 'hide') return;
+  R.phase = 'seek';
+  for (const b of G.bots) if (b.state !== 'hidden' && b.state !== 'caught') b.hideNow(G);
+  G.state = 'seek'; G.phaseT = t;
+  show('blind', false);
+  if (G.netSeeker) G.netSeeker.setEye('calm');
+  if (G.role === 'hider') {
+    exitPaint(true); sendPaint(true); setTimeout(() => { if (P.round === R) sendPaint(true); }, 1500);
+    $('btnReady').style.display = 'none'; $('btnPaint').style.display = 'none'; $('btnTaunt').style.display = '';
+    G.stats.camoAtSeek = G.camoNow || 0; G.stats.camo80 = G.stats.camoAtSeek >= 0.8;
+    $('phaseLabel').textContent = 'The seeker is coming';
+    announce('Ready or not!', 'Hold still. The seeker notices anything that moves.', 'seek');
+    tip('ptaunt', 'Taunt to earn extra coins, but the seeker hears where it came from!', 6);
+  } else {
+    $('crosshair').style.display = '';
+    $('phaseLabel').textContent = 'Find the hiders';
+    announce('Go find them!', isTouch ? 'Tap anything that looks a little off.' : 'Click anything that looks a little off.', 'sun');
+    tip('seek', 'They are painted to match the room from one side. Walk around them: from other angles they look wrong.', 7);
+  }
+  sound.play('go'); sound.music('seek');
+  renderHiders();
+}
+
+// the seeker taps
+function partyTag(x, y) {
+  if (G.role !== 'seeker' || !P.round || P.round.phase !== 'seek') return;
+  G.robot.swing(); sound.play('bonk');
+  const live = G.hiders.filter(h => !h.caught && !h.left);
+  const objs = [...G.stage.pickables]; for (const h of live) objs.push(...h.meshes);
+  const hit = rayFrom(x, y).intersectObjects(objs, false)[0];
+  if (!hit) return;
+  const f = hit.object.userData.chameleon;
+  if (f && !f.caught) {
+    if (hit.point.distanceTo(G.robot.pos.clone().setY(1)) > 11) { screenPop(x, y - 30, 'float', 'Get closer', 1000); return; }
+    const who = f.netId || (f.bot ? 'b' + f.bot.idx : null); if (!who) return;
+    partySend('tag', { by: myPid, who });
+    applyTag(who, myPid);
+    screenPop(x, y, 'ripple', '', 600);
+  } else {
+    G.phaseT -= 3; G.stats.misses++; partySend('miss', { by: myPid });
+    sound.play('miss'); screenPop(x, y, 'ripple miss', '', 600); screenPop(x, y - 30, 'float', '-3s', 1000);
+    const near = G.bots.filter(b => !b.cham.caught && b.state === 'hidden' && b.root.position.distanceTo(hit.point) < 2.8);
+    if (near.length && Math.random() < 0.6) {
+      const b = near[0]; const spot = boltBot(b);
+      if (spot) partySend('bolt', { b: b.idx, spot: { x: spot.x, y: spot.y, z: spot.z, kind: spot.kind, against: spot.against || null } });
+    }
+  }
+}
+function applyTag(who, by) {
+  const R = P.round; if (!R || R.caught.has(who)) return;
+  let f = null, bot = null;
+  if (typeof who === 'string' && who[0] === 'b' && G.bots[+who.slice(1)]) { bot = G.bots[+who.slice(1)]; f = bot.cham; }
+  else if (who === myPid) f = G.player;
+  else { const e = R.ents.get(who); f = e && e.fig; }
+  if (!f || f.caught) return;
+  R.caught.add(who); f.caught = true; f.eyesClosed = false;
+  if (bot) { if (bot.running) { bot.running = false; if (G.role === 'seeker') { G.stats.runners = (G.stats.runners || 0) + 1; quests.add('runner'); } } bot.state = 'caught'; R.foundBots++; }
+  else R.foundHumans++;
+  const center = f.root.position.clone().add(new THREE.Vector3(0, 0.5, 0));
+  const eye = G.robot ? G.robot.eye : G.netSeeker ? G.netSeeker.eye : center;
+  fx.beam(eye, center, '#5ff2ff', 0.5); fx.bubble(f.root); fx.confetti(center, 30);
+  sound.play('found'); G.shake = Math.max(G.shake || 0, 0.35);
+  if (f === G.player) {
+    exitPaint(true); G.shake = 0.6; sound.play('caught');
+    announce('Found you!', 'Now watch the seeker look for the others.', 'seek');
+    $('btnTaunt').style.display = 'none'; $('btnSprint').style.display = 'none'; $('btnJump').style.display = 'none'; $('btnPose').style.display = 'none';
+  } else feed(`${bot ? bot.name : peerName(who)} was found!`);
+  if (G.role === 'seeker') { G.stats.found++; quests.add('find'); }
+  renderHiders();
+}
+
+function partyEnd(d) {
+  const R = P.round; if (!R || R.over) return;
+  R.over = true; G.state = 'end'; exitPaint(true); input.allowMove = false; input.releaseJoy();
+  show('blind', false); $('crosshair').style.display = 'none';
+  const st = STAGES[G.stageIdx]; const S = G.stats;
+  const seekerWon = d.win === 'seeker';
+  const me = G.role; const alive = me === 'hider' && G.player && !G.player.caught;
+  let title, sub;
+  if (me === 'seeker') { title = seekerWon ? 'You found everyone!' : 'Some hiders got away'; sub = seekerWon ? 'Nothing gets past your eye.' : 'Next time, walk around things and look from new sides.'; }
+  else { title = alive ? 'You stayed hidden!' : seekerWon ? 'The seeker wins' : 'The hiders win!'; sub = alive ? 'The seeker walked right past you.' : 'You were found. Better luck next round!'; }
+  if (d.reason) sub = d.reason;
+  $('resTitle').textContent = title; $('resSub').textContent = sub; $('resStars').innerHTML = '';
+  // everyone in the round
+  const rows = [[peerName(R.seeker) + (R.seeker === myPid ? ' (you)' : ''), `Seeker, found ${R.foundHumans + R.foundBots}`]];
+  for (const id of R.hiders) rows.push([peerName(id) + (id === myPid ? ' (you)' : ''), R.caught.has(id) ? 'Found' : (id === myPid || P.peers.has(id)) ? 'Stayed hidden' : 'Left']);
+  if (G.bots.length) rows.push(['Computer hiders', `${G.bots.filter(b => b.cham.caught).length} of ${G.bots.length} found`]);
+  $('resStats').innerHTML = rows.map(([a, b]) => `<li><span>${esc(a)}</span><b>${esc(b)}</b></li>`).join('');
+  // rewards
+  let coins;
+  if (me === 'seeker') coins = 15 + R.foundHumans * 20 + R.foundBots * 8 + (S.runners || 0) * 10 + (seekerWon ? 30 : 0);
+  else coins = (alive ? 45 + Math.min(10, S.taunts || 0) * 4 : 12) + Math.floor(S.seekSurvived / 4);
+  if (st.big) coins = Math.round(coins * 1.3);
+  coins = Math.min(250, coins);
+  const won = me === 'seeker' ? seekerWon : alive;
+  quests.add('party'); if (st.big) quests.add('big'); quests.add('coins', coins);
+  if (me === 'hider' && alive) quests.add('survive');
+  if (me === 'hider' && S.camo80) quests.add('camo');
+  finishRewards(coins);
+  submitRound(me === 'seeker' ? 'seek' : 'hide', won, coins, me === 'seeker' ? R.foundHumans + R.foundBots : 0)
+    .then(rank => { if (rank && G.state === 'end') $('resRank').textContent = `${myName()}, you're #${rank} on the coins leaderboard!`; });
+  $('btnAgain').style.display = 'none'; $('btnNext').style.display = 'none'; $('btnMenu').textContent = 'Back to room';
+  sound.play(won ? 'win' : 'lose');
+  if (won) fx.confetti((G.player ? G.player.root.position : G.robot.pos).clone().add(new THREE.Vector3(0, 1, 0)), 70);
+  for (const b of G.bots) if (!b.cham.caught) b.reveal = true;
+  setTimeout(() => { if (G.state === 'end' && G.mode === 'party') { show('results'); setActions(false); } }, 1400);
+}
+function backToRoom() {
+  show('results', false);
+  P.round = null; G.role = null;
+  showMenu();
+  if (P.room) { show('lobby'); sound.music('lobby'); sendHi(); renderLobby(); }
+}
+
+// ---- buttons
+bind('btnParty', () => { sound.play('click'); if (P.room) { show('lobby'); renderLobby(); } else openPartyModal(); });
+bind('btnCreate', () => { sound.play('click'); joinRoom(newCode()); });
+bind('btnJoin', () => {
+  const c = cleanCode($('codeIn').value);
+  if (c.length !== 4) { $('partyMsg').textContent = 'Type the 4-letter room code from your friend.'; $('partyMsg').style.color = '#d6304f'; sound.play('miss'); return; }
+  sound.play('click'); joinRoom(c);
+});
+$('codeIn').addEventListener('input', (e) => { const v = cleanCode(e.target.value); if (e.target.value !== v) e.target.value = v; });
+$('codeIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnJoin').click(); });
+bind('btnLeave', () => { leaveRoom(); show('lobby', false); sound.music('menu'); });
+bind('btnStartRound', () => { sound.play('click'); hostStartRound(); });
+bind('mapPrev', () => { if (!isHost()) return; P.lobbyMap = Math.max(0, P.lobbyMap - 1); sound.play('click'); sendLobby(); renderLobby(); });
+bind('mapNext', () => { if (!isHost()) return; P.lobbyMap = Math.min(STAGES.length - 1, P.lobbyMap + 1); sound.play('click'); sendLobby(); renderLobby(); });
+bind('btnShare', async () => {
+  const u = new URL(location.href); u.search = ''; u.searchParams.set('room', P.code);
+  const text = `Play Crown Chameleon with me! Room code: ${P.code}`;
+  try {
+    if (navigator.share) { await navigator.share({ title: 'Crown Chameleon', text, url: u.toString() }); return; }
+    await navigator.clipboard.writeText(`${text} ${u}`); lobbyMsg('Link copied! Send it to your friends.');
+  } catch { lobbyMsg(`Tell your friends the code: ${P.code}`); }
+});
+addEventListener('pagehide', () => { if (P.room) P.room.send('bye', { id: myPid }); });
+G.party = P; G.partyStart = hostStartRound; G.joinRoom = joinRoom; G.myPid = myPid;
+G.partyDbg = { applyTag, partySend, roster, isHost, backToRoom, leaveRoom };
+
 // ---------------------------------------------------------------- update
 function update(dt) {
   G.clock += dt;
+  partyTick(dt);
   fx.update(dt);
   if (tipTimer > 0) { tipTimer -= dt; if (tipTimer <= 0) $('tip').classList.remove('show'); }
   if (scanCool > 0) scanCool = Math.max(0, scanCool - dt);
+  if (tauntCool > 0) tauntCool = Math.max(0, tauntCool - dt);
+  $('tauntCool').style.transform = `scaleY(${tauntCool / TAUNT_COOL})`;
   $('scanCool').style.transform = `scaleY(${scanCool / (hasUp('scan') ? 8 : 14)})`;
 
   switch (G.state) {
     case 'menu': updateMenu(dt); return;
     case 'intro': updateIntro(dt); break;
-    case 'hide': updateHide(dt); break;
-    case 'seek': G.mode === 'hide' ? updateSeekHide(dt) : updateSeekSeek(dt); break;
+    case 'hide': G.mode === 'party' ? updatePartyHide(dt) : updateHide(dt); break;
+    case 'seek': G.mode === 'party' ? updatePartySeek(dt) : G.mode === 'hide' ? updateSeekHide(dt) : updateSeekSeek(dt); break;
     case 'count': updateCount(dt); break;
     case 'caught': updateCaught(dt); break;
     case 'end': updateEnd(dt); break;
@@ -823,8 +1454,9 @@ function updateIntro(dt) {
   G.player.update(dt, {});
   for (const b of G.bots) b.cham.update(dt, {});
   for (const s of G.seekers) s.animate(dt);
-  if (G.phaseT <= 0) {
-    G.state = 'hide'; G.phaseT = G.diff.hide; cam.yaw = 0; cam.pitch = 0.42;
+  if (G.mode === 'party') { updateRemote(dt); if (G.bakeIdx < G.bots.length) G.bots[G.bakeIdx++].hideNow(G); }
+  if (G.mode === 'party' ? G.introT >= 2.6 : G.phaseT <= 0) {
+    G.state = 'hide'; if (G.mode !== 'party') G.phaseT = G.diff.hide; cam.yaw = 0; cam.pitch = 0.42;
     tip('start', isTouch ? 'Walk to a hiding spot with the stick, then tap Paint.' : 'Walk to a hiding spot with WASD, then press E or the Paint button.', 7);
   }
 }
@@ -832,11 +1464,20 @@ function updateIntro(dt) {
 let meterT = 0, lastTick = 0;
 function updateHide(dt) {
   G.phaseT -= dt;
+  sound.setIntensity(G.phaseT < 15 ? 0.5 - G.phaseT / 30 : 0);
   updatePlayer(dt);
   for (const b of G.bots) b.update(dt, G);
   for (const s of G.seekers) s.update(dt, {});
   updateCamera(dt, playerFocus());
-  // camo meter from the camera's point of view
+  updateCamoMeter(dt);
+  const t = Math.ceil(G.phaseT);
+  $('phaseTime').textContent = fmt(G.phaseT);
+  $('phaseLabel').parentElement.classList.toggle('hurry', G.phaseT < 10);
+  if (G.phaseT < 10 && t !== lastTick) { lastTick = t; sound.play('tick'); }
+  if (G.phaseT <= 0) beginSeekPhase();
+}
+
+function updateCamoMeter(dt) {
   meterT -= dt;
   if (meterT <= 0) {
     meterT = 0.25;
@@ -848,11 +1489,6 @@ function updateHide(dt) {
     G.camoNow = m.camo;
     setMeter('Camo', m.camo, m.camo < 0.4 ? 'danger' : m.camo < 0.7 ? 'warn' : '');
   }
-  const t = Math.ceil(G.phaseT);
-  $('phaseTime').textContent = fmt(G.phaseT);
-  $('phaseLabel').parentElement.classList.toggle('hurry', G.phaseT < 10);
-  if (G.phaseT < 10 && t !== lastTick) { lastTick = t; sound.play('tick'); }
-  if (G.phaseT <= 0) beginSeekPhase();
 }
 
 function setMeter(name, v, cls) {
@@ -864,9 +1500,10 @@ function setMeter(name, v, cls) {
 const prevStates = new Map();
 function updateSeekHide(dt) {
   G.phaseT -= dt; G.stats.seekSurvived += dt;
+  sound.setIntensity(G.phaseT < 20 ? 1 - G.phaseT / 20 : 0);
   updatePlayer(dt);
   for (const b of G.bots) b.update(dt, G);
-  const ctx = { stage: G.stage, hiders: G.hiders, getVis, onCatch, onSpot, rand: G.rand };
+  const ctx = { stage: G.stage, hiders: G.hiders, getVis, onCatch, onSpot, onEscape, rand: G.rand };
   for (const s of G.seekers) {
     s.update(dt, ctx);
     const prev = prevStates.get(s);
@@ -911,10 +1548,17 @@ function updateCount(dt) {
   }
 }
 
+function updateBots(dt) {
+  for (const b of G.bots) {
+    if (b.state === 'hidden' || b.state === 'caught' || b.state === 'pending') b.cham.update(dt, { frozen: true });
+    else b.update(dt, G);
+  }
+}
 function updateSeekSeek(dt) {
   G.phaseT -= dt;
   updateRobot(dt);
-  for (const b of G.bots) b.cham.update(dt, { frozen: true });
+  updateBots(dt);
+  sound.setIntensity(G.phaseT < 20 ? 1 - G.phaseT / 20 : 0);
   updateCamera(dt, playerFocus());
   $('phaseTime').textContent = fmt(G.phaseT);
   const t = Math.ceil(G.phaseT);
@@ -925,7 +1569,7 @@ function updateSeekSeek(dt) {
 
 function updateCaught(dt) {
   G.caughtT -= dt; G.stats.seekSurvived += 0;
-  for (const s of G.seekers) s.update(dt, { stage: G.stage, hiders: G.hiders, getVis, onCatch, onSpot, rand: G.rand });
+  for (const s of G.seekers) s.update(dt, { stage: G.stage, hiders: G.hiders, getVis, onCatch, onSpot, onEscape, rand: G.rand });
   G.player.update(dt, {});
   updateCamera(dt, G.player.root.position.clone().add(new THREE.Vector3(0, 0.8, 0)));
   if (G.caughtT <= 0) endRound(false);
@@ -965,10 +1609,27 @@ function updateLabels() {
       place(label(key, 'tag', `<span>${b.name}</span>`), b.root.position.clone().add(new THREE.Vector3(0, 1.35, 0)));
     }
   }
+  if (G.mode === 'seek' && G.state === 'seek') {
+    for (const b of G.bots) if (b.running && !b.cham.caught) {
+      const key = 'run' + b.cham.uid; used.add(key);
+      place(label(key, 'bubble x', '!'), b.root.position.clone().add(new THREE.Vector3(0, 1.4, 0)));
+    }
+  }
   if (G.mode === 'seek' && G.state === 'end') {
     for (const b of G.bots) if (b.reveal) {
       const key = 'rev' + b.cham.uid; used.add(key);
       place(label(key, 'bubble q', '!'), b.root.position.clone().add(new THREE.Vector3(0, 1.3, 0)));
+    }
+  }
+  if (G.mode === 'party' && P.round) {
+    if (G.role === 'hider') {
+      for (const h of G.hiders) if (h.netId && !h.left) {
+        const key = 'mate' + h.netId; used.add(key);
+        place(label(key, 'tag mate', `<span>${esc(peerName(h.netId))}</span>`), h.root.position.clone().add(new THREE.Vector3(0, h.height + 0.25, 0)));
+      }
+      if (G.netSeeker && G.state === 'seek') { used.add('nsk'); place(label('nsk', 'tag', `<span>${esc(peerName(P.round.seeker))}</span>`), G.netSeeker.pos.clone().add(new THREE.Vector3(0, 2.0, 0))); }
+    } else {
+      P.round.pings.forEach((pg, i) => { const key = 'ping' + i; used.add(key); place(label(key, 'bubble x', '!'), pg.pos.clone().add(new THREE.Vector3(0, 1.3, 0))); });
     }
   }
   if (G.player && G.state === 'intro') { used.add('you'); place(label('you', 'tag you', '<span>You</span>'), G.player.root.position.clone().add(new THREE.Vector3(0, 1.35, 0))); }
@@ -977,22 +1638,34 @@ function updateLabels() {
 
 // ---------------------------------------------------------------- buttons
 function bind(id, fn) { $(id).addEventListener('click', (e) => { sound.init(); fn(e); }); }
-document.querySelectorAll('.mode').forEach(b => b.addEventListener('click', () => { sound.init(); sound.play('click'); startRound(b.dataset.mode); }));
+document.querySelectorAll('.mode[data-mode]').forEach(b => b.addEventListener('click', () => { sound.init(); sound.play('click'); startRound(b.dataset.mode); }));
 bind('btnPaint', () => enterPaint());
 bind('btnDone', () => exitPaint());
 bind('btnPose', () => cyclePose());
 bind('btnJump', () => jump());
-bind('btnReady', () => { if (G.state === 'hide') { G.phaseT = Math.min(G.phaseT, 0.01); } });
+bind('btnReady', () => {
+  if (G.state !== 'hide') return;
+  if (G.mode === 'party') { if (!P.round || P.round.ready.has(myPid)) return; P.paintDirty = false; exitPaint(true); sendPaint(true); P.round.ready.add(myPid); partySend('ready', { id: myPid }); sound.play('pop'); updateReadyBtn(); return; }
+  G.phaseT = Math.min(G.phaseT, 0.01);
+});
 bind('btnScan', () => scan());
+bind('btnTaunt', () => taunt());
+{
+  const b = $('btnSprint');
+  const on = (e) => { e.preventDefault(); G.sprintHeld = true; };
+  const off = () => { G.sprintHeld = false; };
+  b.addEventListener('pointerdown', on); b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); b.addEventListener('pointerleave', off);
+  b.addEventListener('contextmenu', e => e.preventDefault());
+}
 bind('btnSnap', () => snap());
 bind('btnUndo', () => undo());
 bind('btnPause', () => togglePause(true));
 bind('btnResume', () => togglePause(false));
 bind('btnRestart', () => { togglePause(false); startRound(G.mode); });
-bind('btnQuit', () => { togglePause(false); showMenu(); });
+bind('btnQuit', () => { togglePause(false); show('pause', false); if (G.mode === 'party') { leaveRoom(); G.mode = 'hide'; } showMenu(); });
 bind('btnAgain', () => startRound(G.mode));
 bind('btnNext', () => { loadStage(Math.min(STAGES.length - 1, G.stageIdx + 1)); startRound(G.mode); });
-bind('btnMenu', () => showMenu());
+bind('btnMenu', () => { if (G.mode === 'party' && P.room) backToRoom(); else { if (G.mode === 'party') G.mode = 'hide'; showMenu(); } });
 bind('btnHow', () => { sound.play('click'); show('how'); });
 bind('btnSettings', () => { sound.play('click'); syncToggles(); show('settings'); });
 document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => { sound.play('click'); b.closest('.screen').classList.remove('show'); }));
@@ -1009,12 +1682,13 @@ const VB = '<svg class="vb" viewBox="0 0 24 24" aria-label="Verified"><path d="M
 function renderCoins() { $('coinCount').textContent = save.coins.toLocaleString(); $('shopCoins').textContent = save.coins.toLocaleString(); }
 function refreshName() {
   const me = online.me;
+  $('pLv').textContent = levelInfo(save.xp).lv;
   $('pName').textContent = me ? me.name : online.joinFailed ? 'Offline' : 'Joining';
   $('pAv').textContent = (me ? me.name : 'P').trim().charAt(0).toUpperCase();
   $('pVer').classList.toggle('hidden', !(me && me.verified));
   $('btnBoard').style.display = online.boardOk ? '' : 'none';
 }
-const anyModal = () => ['nameM', 'boardM', 'shopM', 'how', 'settings'].some(id => $(id).classList.contains('show'));
+const anyModal = () => ['nameM', 'boardM', 'shopM', 'questM', 'how', 'settings', 'partyM', 'lobby'].some(id => $(id).classList.contains('show'));
 function maybeAskName() {
   if (online.me && isDefaultName(online.me.name) && !save.namePrompted && G.state === 'menu' && !anyModal()) { save.namePrompted = true; persist(); openName(true); }
 }
@@ -1062,6 +1736,24 @@ async function fillBoard() {
 
 let shopTab = 'hats';
 const SHOP_TABS = [['hats', 'Hats'], ['robots', 'Robot colors'], ['power', 'Power-ups']];
+function renderQuestBadge() { const n = quests.ready; const b = $('questBadge'); b.textContent = n; b.classList.toggle('on', n > 0); }
+function openQuests() { show('questM'); renderQuests(); }
+function renderQuests() {
+  const L = levelInfo(save.xp);
+  $('qLv').textContent = 'Level ' + L.lv;
+  $('qXpFill').style.width = (L.into / L.need * 100) + '%';
+  $('qXpText').textContent = `${L.into} / ${L.need} XP. Next level gives ${levelReward(L.lv + 1)} coins.`;
+  $('qList').innerHTML = quests.list.map((q, i) => `<li class="${q.claimed ? 'claimed' : q.done ? 'done' : ''}"><span class="qt">${esc(q.text)}</span>
+    <button data-q="${i}" ${q.done && !q.claimed ? '' : 'disabled'}>${q.claimed ? 'Claimed' : `<span class="coin"></span>${q.reward}`}</button>
+    <span class="bar"><i style="width:${Math.round(q.n / q.goal * 100)}%"></i></span><span class="qn">${q.n} / ${q.goal}</span></li>`).join('');
+  renderQuestBadge();
+}
+$('qList').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-q]'); if (!b || b.disabled) return;
+  const got = quests.claim(+b.dataset.q);
+  if (got) { sound.play('coin'); renderCoins(); renderQuests(); const r = b.getBoundingClientRect(); screenPop(r.left + r.width / 2, r.top, 'float', `+${got} coins`, 1100); }
+});
+
 function openShop() { show('shopM'); renderShop(); }
 function renderShop() {
   renderCoins();
@@ -1114,6 +1806,7 @@ function applyLook() {
 bind('nameChip', () => { sound.play('click'); openName(false); });
 bind('btnBoard', () => { sound.play('click'); openBoard(); });
 bind('btnShop', () => { sound.play('click'); openShop(); });
+bind('btnQuest', () => { sound.play('click'); openQuests(); });
 bind('nameGo', () => saveName());
 $('nameIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveName(); });
 $('colorInput').addEventListener('input', (e) => { setColor(hexToRgb(e.target.value)); if (G.tool === 'dropper') setTool('brush'); });
@@ -1129,7 +1822,7 @@ document.querySelectorAll('.toggle').forEach(t => t.addEventListener('click', ()
   sound.play('click');
 }));
 syncToggles();
-document.addEventListener('visibilitychange', () => { if (document.hidden && ['hide', 'seek', 'intro'].includes(G.state)) togglePause(true); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && G.mode !== 'party' && ['hide', 'seek', 'intro'].includes(G.state)) togglePause(true); });
 // keep the browser from scrolling or zooming the page on touch
 document.addEventListener('gesturestart', e => e.preventDefault());
 
@@ -1159,6 +1852,10 @@ function step(dt) {
   viewShift += (wantY - viewShift) * k; viewShiftX += (wantX - viewShiftX) * k;
   if (Math.abs(viewShift) > 0.5 || Math.abs(viewShiftX) > 0.5) camera.setViewOffset(W, H, viewShiftX, viewShift, W, H);
   else if (camera.view && camera.view.enabled) camera.clearViewOffset();
+  if (G.shake > 0.01 && !G.painting) {
+    camera.position.x += (Math.random() - 0.5) * G.shake * 0.25; camera.position.y += (Math.random() - 0.5) * G.shake * 0.2;
+    G.shake *= Math.exp(-Math.max(dt, 1 / 60) * 7);
+  }
   if (G.debugCam) { camera.position.copy(G.debugCam.pos); camera.lookAt(G.debugCam.look); }
   renderer.shadowMap.needsUpdate = true;
   renderer.render(scene, camera);
@@ -1166,7 +1863,7 @@ function step(dt) {
 G.step = step; G.camera = camera; G.cam = cam; G.input = input;
 G.start = (mode, idx = 0) => { loadStage(idx); startRound(mode); };
 G.showMenu = showMenu;
-G.enterPaint = enterPaint; G.snap = snap; G.cyclePose = cyclePose; G.beginSeekPhase = beginSeekPhase;
+G.enterPaint = enterPaint; G.snap = snap; G.cyclePose = cyclePose; G.beginSeekPhase = beginSeekPhase; G.boltBot = boltBot; G.taunt = taunt; G.quests = quests; G.endRound = endRound;
 
 // ---------------------------------------------------------------- boot
 buildLogo();
@@ -1178,6 +1875,8 @@ syncMe(); probeBoard();
 const boot = () => {
   loadStage(0);
   showMenu();
+  const rc = cleanCode(new URLSearchParams(location.search).get('room'));
+  if (rc.length === 4) { $('codeIn').value = rc; openPartyModal(); $('partyMsg').textContent = `Tap Join room to play in room ${rc}.`; }
   if (!location.search.includes('manual')) requestAnimationFrame(frame);
 };
 if (document.fonts && document.fonts.ready) Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))]).then(boot);

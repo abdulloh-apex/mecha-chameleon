@@ -385,6 +385,35 @@ export class Figure {
 
   flush() { for (const p of this.parts) p.flush(); }
 
+  // all paint textures packed into one picture, for sending to friends
+  atlasLayout() {
+    const W = 512; let x = 0, y = 0, rowH = 0; const list = [];
+    for (const p of this.parts) { if (x + p.w > W) { x = 0; y += rowH; rowH = 0; } list.push({ p, x, y }); x += p.w; rowH = Math.max(rowH, p.h); }
+    return { list, w: W, h: y + rowH };
+  }
+  paintImage(quality = 0.8, scale = 1) {
+    const L = this.atlasLayout(); const c = document.createElement('canvas'); c.width = L.w; c.height = L.h;
+    const g = c.getContext('2d');
+    for (const { p, x, y } of L.list) g.putImageData(new ImageData(new Uint8ClampedArray(p.data), p.w, p.h), x, y);
+    if (scale === 1) return c.toDataURL('image/jpeg', quality);
+    const s = document.createElement('canvas'); s.width = Math.round(L.w * scale); s.height = Math.round(L.h * scale);
+    s.getContext('2d').drawImage(c, 0, 0, s.width, s.height);
+    return s.toDataURL('image/jpeg', quality);
+  }
+  applyImage(url) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const L = this.atlasLayout(); const c = document.createElement('canvas'); c.width = L.w; c.height = L.h;
+        const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, L.w, L.h);
+        for (const { p, x, y } of L.list) { p.data.set(g.getImageData(x, y, p.w, p.h).data); p.dirty = true; }
+        this.flush(); resolve(true);
+      };
+      img.onerror = () => resolve(false);
+      img.src = url;
+    });
+  }
+
   snapshot() { return this.parts.map(p => p.data.slice()); }
   restore(snap) { this.parts.forEach((p, i) => { p.data.set(snap[i]); p.dirty = true; }); this.flush(); }
 
