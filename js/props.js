@@ -163,7 +163,7 @@ export function island(s, x, z, rot, { w = 2.2, d = 0.75, color = '#4f7b8f', sto
     s.box({ w, h: 0.62, d, tex: s.tex('cab-' + color, () => T.cabinets(color)), tile: 0.62, hideTop: true });
     s.box({ y: 0.62, z: 0.08, w: w + 0.1, h: 0.05, d: d + 0.25, tex: s.tex('marble', () => T.marble()), tile: 1.2, collide: false });
     const n = Math.max(2, Math.round(w / 0.7));
-    for (let i = 0; i < n; i++) stool(s, (i - (n - 1) / 2) * (w / n), d / 2 + 0.45, { color: stools });
+    if (stools) for (let i = 0; i < n; i++) stool(s, (i - (n - 1) / 2) * (w / n), d / 2 + 0.45, { color: stools });
     s.sphere({ x: 0.3, z: 0, y: 0.67, r: 0.16, sy: 0.5, color: '#f2f2f2', collide: false });
     s.sphere({ x: 0.26, z: 0.03, y: 0.72, r: 0.06, color: '#e94f4f', collide: false });
     s.sphere({ x: 0.36, z: -0.03, y: 0.72, r: 0.06, color: '#ffc93c', collide: false });
@@ -299,7 +299,7 @@ export function beanbag(s, x, z, { color = '#ffc93c' } = {}) { s.sphere({ x, z, 
 
 // ---------- walls: windows, frames, boards ----------
 // A window on the wall face behind (x,z), facing +z locally.
-export function windowW(s, x, z, rot, { y = 0.85, w = 1.2, h = 1.0, curtain = '#f4d6a0', frame = '#ffffff' } = {}) {
+export function windowW(s, x, z, rot, { y = 0.85, w = 1.2, h = 1.0, curtain = '#f4d6a0', frame = '#ffffff', shaft = true } = {}) {
   s.at(x, z, rot, () => {
     s.box({ z: 0.01, y, w, h, d: 0.02, tex: s.tex('sky', () => T.skyWindow()), tile: 0, collide: false, cast: false });
     s.box({ z: 0.03, y: y + h / 2 - 0.02, w, h: 0.04, d: 0.03, color: frame, collide: false, cast: false });
@@ -309,6 +309,7 @@ export function windowW(s, x, z, rot, { y = 0.85, w = 1.2, h = 1.0, curtain = '#
     s.box({ x: w / 2, z: 0.03, y: y - 0.02, w: 0.05, h: h + 0.04, d: 0.03, color: frame, collide: false, cast: false });
     s.box({ z: 0.06, y: y - 0.06, w: w + 0.15, h: 0.04, d: 0.12, color: frame, collide: false });
     if (curtain) for (const sx of [-1, 1]) s.box({ x: sx * (w / 2 + 0.12), z: 0.08, y: y - 0.25, w: 0.3, h: h + 0.45, d: 0.06, color: curtain, collide: false });
+    if (shaft) s.shaft({ y, w: w * 0.92, h: h * 0.9 });
   });
 }
 
@@ -614,3 +615,172 @@ export const CLUTTER = {
     (s, x, z, rot, r) => boxStack(s, x, z, { n: 1 + Math.floor(r() * 2), seed: Math.floor(r() * 99), size: 0.45 }),
   ],
 };
+
+// ---------- props for the huge maps ----------
+export function poolTable(s, x, z, rot, { felt = '#2f9e57' } = {}) {
+  s.at(x, z, rot, () => {
+    for (const [lx, lz] of [[-0.95, -0.45], [0.95, -0.45], [-0.95, 0.45], [0.95, 0.45]]) s.box({ x: lx, z: lz, w: 0.14, h: 0.66, d: 0.14, color: '#5a3820', collide: false });
+    s.box({ y: 0.66, w: 2.3, h: 0.14, d: 1.25, color: '#6b4429', hideTop: true });
+    s.box({ y: 0.8, w: 2.06, h: 0.02, d: 1.0, color: felt, collide: false });
+    s.collider(-1.15, 0, -0.62, 1.15, 0.8, 0.62, { hideTop: true });
+    const cols = ['#ffc93c', '#3e86f5', '#e94f4f', '#9a6cf0', '#ff8a2b', '#45c48b', '#1d1a33', '#ffffff'];
+    cols.forEach((c, i) => s.sphere({ x: -0.5 + (i % 4) * 0.12 + (i > 3 ? 0.06 : 0), z: (i > 3 ? 0.1 : -0.02), y: 0.81, r: 0.04, color: c, collide: false }));
+  });
+}
+
+export function arcade(s, x, z, rot, { color = '#9a6cf0' } = {}) {
+  s.at(x, z, rot, () => {
+    s.box({ w: 0.72, h: 1.75, d: 0.72, color, round: 0.04 });
+    s.box({ z: 0.37, y: 1.0, w: 0.56, h: 0.42, d: 0.02, tex: s.tex('arc-screen' + color, () => T.screen({ seed: color.length })), tile: 0, collide: false, cast: false });
+    s.box({ z: 0.33, y: 0.82, w: 0.62, h: 0.1, d: 0.22, color: '#1d1a33', collide: false });
+    s.sphere({ x: -0.12, z: 0.38, y: 0.9, r: 0.03, color: '#e94f4f', collide: false }); s.sphere({ x: 0.08, z: 0.38, y: 0.9, r: 0.03, color: '#ffc93c', collide: false });
+    s.box({ z: 0.37, y: 1.5, w: 0.66, h: 0.16, d: 0.02, color: '#ffe14d', collide: false, cast: false });
+  });
+}
+
+export function rack(s, x, z, rot, { len = 1.6, colors = ['#e94f4f', '#3e86f5', '#ffc93c', '#45c48b', '#ff7fb0'], seed = 1 } = {}) {
+  const r = T.rng(seed);
+  s.at(x, z, rot, () => {
+    for (const lx of [-len / 2, len / 2]) s.cyl({ x: lx, z: 0, r: 0.025, h: 1.45, color: '#8a8a8a', collide: false });
+    s.cyl({ y: 1.4, r: 0.02, h: len, axis: 'x', color: '#8a8a8a', collide: false });
+    const n = Math.floor(len / 0.11);
+    for (let i = 0; i < n; i++) {
+      const c = colors[Math.floor(r() * colors.length)]; const hh = 0.55 + r() * 0.35;
+      s.box({ x: -len / 2 + 0.08 + i * (len - 0.16) / Math.max(1, n - 1), y: 1.36 - hh, w: 0.05, h: hh, d: 0.42, color: c, collide: false });
+    }
+    s.collider(-len / 2 - 0.05, 0, -0.24, len / 2 + 0.05, 1.45, 0.24);
+  });
+}
+
+// a white shop dummy: it looks a lot like a hider!
+export function mannequin(s, x, z, rot, { color = '#f4f2ee', pose = 0 } = {}) {
+  s.at(x, z, rot, () => {
+    s.cyl({ r: 0.22, h: 0.05, color: '#2a2733', collide: false });
+    s.cyl({ r: 0.025, h: 0.5, color: '#8a8a8a', collide: false });
+    s.cyl({ y: 0.45, r: 0.09, rTop: 0.1, h: 0.3, color, collide: false });
+    s.cyl({ y: 0.7, r: 0.13, rTop: 0.17, h: 0.38, color, collide: false });
+    s.sphere({ y: 1.12, r: 0.12, sy: 1.12, color, collide: false });
+    for (const sd of [-1, 1]) {
+      const up = pose === 1 && sd > 0;
+      s.cyl({ x: sd * 0.22, y: up ? 1.0 : 0.62, r: 0.04, h: 0.42, color, collide: false });
+    }
+    s.circle(0, 0, 0.22, 0, 1.4);
+  });
+}
+
+export function fountain(s, x, z, { r = 2.2, water = '#7fd3f0' } = {}) {
+  s.at(x, z, 0, () => {
+    s.cyl({ r, h: 0.5, color: '#e9e4da', seg: 40, hideTop: true });
+    s.cyl({ y: 0.5, r: r - 0.18, h: 0.01, color: water, seg: 40, collide: false });
+    s.cyl({ y: 0.5, r: 0.28, h: 1.1, color: '#e9e4da', collide: false });
+    s.cyl({ y: 1.55, r: 0.9, rTop: 0.95, h: 0.14, color: '#e9e4da', seg: 30, collide: false });
+    s.cyl({ y: 1.69, r: 0.8, h: 0.01, color: water, seg: 30, collide: false });
+    s.cyl({ y: 1.69, r: 0.12, h: 0.6, color: '#e9e4da', collide: false });
+    s.sphere({ y: 2.25, r: 0.2, color: water, collide: false });
+  });
+}
+
+export function kiosk(s, x, z, rot, { color = '#ff7fb0', top = '#ffffff' } = {}) {
+  s.at(x, z, rot, () => {
+    s.box({ w: 1.7, h: 1.0, d: 1.0, tex: s.tex('cab-' + color, () => T.cabinets(color)), tile: 0.8, hideTop: true });
+    s.box({ y: 1.0, w: 1.8, h: 0.05, d: 1.1, color: top, collide: false });
+    for (const [lx, lz] of [[-0.82, -0.47], [0.82, -0.47], [-0.82, 0.47], [0.82, 0.47]]) s.cyl({ x: lx, z: lz, y: 1.05, r: 0.025, h: 1.0, color: '#ffffff', collide: false });
+    s.box({ y: 2.05, w: 2.0, h: 0.12, d: 1.3, tex: s.tex('awn-' + color, () => T.stripes([color, '#ffffff'], { dir: 'v' })), tile: 0.5, collide: false });
+    for (let i = 0; i < 5; i++) s.box({ x: -0.6 + i * 0.3, y: 1.05, w: 0.18, h: 0.16 + (i % 2) * 0.08, d: 0.18, color: ['#ffc93c', '#3e86f5', '#45c48b', '#e94f4f', '#9a6cf0'][i], collide: false });
+  });
+}
+
+export function ballBin(s, x, z, { colors = ['#e94f4f', '#ffc93c', '#3e86f5', '#45c48b', '#ff8a2b'], seed = 1 } = {}) {
+  const r = T.rng(seed);
+  s.box({ x, z, w: 1.0, h: 0.55, d: 0.7, color: '#2a2733', hideTop: true });
+  for (let i = 0; i < 9; i++) s.sphere({ x: x - 0.35 + (i % 3) * 0.35 + (r() - 0.5) * 0.06, z: z - 0.2 + Math.floor(i / 3) * 0.2, y: 0.48, r: 0.12, color: colors[Math.floor(r() * colors.length)], collide: false });
+}
+
+export function fishTank(s, x, z, rot, { w = 1.5, seed = 1 } = {}) {
+  const r = T.rng(seed);
+  s.at(x, z, rot, () => {
+    s.box({ w, h: 0.75, d: 0.5, tex: s.tex('cab-#2a2733', () => T.cabinets('#2a2733')), tile: 0.6 });
+    s.box({ y: 0.75, w, h: 0.62, d: 0.48, color: '#8fd8ee', collide: false });
+    s.box({ y: 0.75, w: w - 0.04, h: 0.06, d: 0.44, color: '#e8d6b5', collide: false });
+    for (let i = 0; i < 5; i++) s.sphere({ x: -w / 2 + 0.2 + r() * (w - 0.4), z: 0.25, y: 0.9 + r() * 0.35, r: 0.05, sx: 1.6, color: ['#ff8a2b', '#ffc93c', '#e94f4f', '#3e86f5'][i % 4], collide: false });
+    s.box({ y: 1.37, w: w + 0.02, h: 0.06, d: 0.5, color: '#2a2733', collide: false });
+    s.collider(-w / 2, 0, -0.25, w / 2, 1.4, 0.25);
+  });
+}
+
+export function popcorn(s, x, z, rot) {
+  s.at(x, z, rot, () => {
+    s.box({ w: 0.8, h: 0.8, d: 0.6, color: '#e94f4f', round: 0.03 });
+    s.box({ y: 0.8, w: 0.7, h: 0.6, d: 0.5, color: '#fff1c9', collide: false });
+    s.box({ y: 0.8, w: 0.66, h: 0.25, d: 0.46, color: '#ffe27a', collide: false });
+    s.box({ y: 1.4, w: 0.8, h: 0.14, d: 0.6, color: '#e94f4f', collide: false });
+    s.collider(-0.4, 0, -0.3, 0.4, 1.54, 0.3);
+  });
+}
+
+export function receptionDesk(s, x, z, rot, { len = 4, color = '#7a5232' } = {}) {
+  s.at(x, z, rot, () => {
+    s.box({ w: len, h: 1.05, d: 0.6, tex: s.tex('cab-' + color, () => T.cabinets(color, { handle: '#d9a520' })), tile: 0.9, hideTop: true });
+    s.box({ y: 1.05, w: len + 0.1, h: 0.05, d: 0.7, color: '#f1eee9', collide: false });
+    s.box({ x: len / 2 - 0.4, y: 1.1, w: 0.4, h: 0.3, d: 0.05, color: '#2a2733', collide: false });
+    s.sphere({ x: -len / 2 + 0.3, y: 1.1, r: 0.07, sy: 0.6, color: '#d9a520', collide: false });
+  });
+}
+
+export function chandelier(s, x, z, { y = 2.6, r = 0.8 } = {}) {
+  s.cyl({ x, z, y: y + 0.3, r: 0.015, h: 0.6, color: '#d9a520', collide: false, cast: false });
+  s.torus({ x, z, y, R: r, r: 0.03, color: '#d9a520', collide: false });
+  for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; s.sphere({ x: x + Math.cos(a) * r, z: z + Math.sin(a) * r, y: y + 0.02, r: 0.07, color: '#fff3c4', collide: false }); }
+  s.sphere({ x, z, y: y - 0.25, r: 0.18, color: '#fff3c4', collide: false });
+}
+
+export function luggage(s, x, z, rot, { seed = 1 } = {}) {
+  const r = T.rng(seed); const cols = ['#e94f4f', '#3e86f5', '#2a2733', '#ffc93c', '#45c48b', '#9a6cf0'];
+  s.at(x, z, rot, () => {
+    s.box({ w: 1.1, h: 0.12, d: 0.6, color: '#d9a520' });
+    for (const lx of [-0.5, 0.5]) s.cyl({ x: lx, y: 0.12, r: 0.02, h: 1.3, color: '#d9a520', collide: false });
+    s.cyl({ y: 1.42, r: 0.02, h: 1.05, axis: 'x', color: '#d9a520', collide: false });
+    let y = 0.12;
+    for (let i = 0; i < 3; i++) { const h = 0.22 + r() * 0.2; s.box({ x: (r() - 0.5) * 0.1, y, w: 0.85 - i * 0.1, h, d: 0.5, color: cols[Math.floor(r() * cols.length)], round: 0.04, collide: false }); y += h; }
+    s.collider(-0.55, 0, -0.3, 0.55, 1.42, 0.3);
+  });
+}
+
+export function tvWall(s, x, z, rot, { n = 3 } = {}) {
+  s.at(x, z, rot, () => {
+    s.box({ z: 0.0, w: n * 1.2 + 0.2, h: 0.7, d: 0.5, tex: s.tex('cab-#2a2733', () => T.cabinets('#2a2733')), tile: 0.6, hideTop: true });
+    for (let i = 0; i < n; i++) {
+      const lx = -(n - 1) * 0.6 + i * 1.2;
+      s.box({ x: lx, z: -0.1, y: 0.75, w: 1.05, h: 0.64, d: 0.06, color: '#1d1a33', collide: false });
+      s.box({ x: lx, z: -0.065, y: 0.78, w: 0.97, h: 0.56, d: 0.01, tex: s.tex('tvs' + i, () => T.screen({ seed: 10 + i })), tile: 0, collide: false, cast: false });
+    }
+  });
+}
+
+export function sign(s, x, z, rot, { w = 3, color = '#e94f4f', y = 3.0, tex = null } = {}) {
+  s.at(x, z, rot, () => s.box({ z: 0.05, y, w, h: 0.55, d: 0.1, color, tex, tile: 0, collide: false }));
+}
+
+export function bunk(s, x, z, rot, { color = '#3e86f5' } = {}) {
+  s.at(x, z, rot, () => {
+    bed(s, 0, 0, 0, { w: 0.95, l: 1.9, frame: '#ffffff', blanket: null, sheet: color });
+    for (const [lx, lz] of [[-0.5, -0.98], [0.5, -0.98], [-0.5, 0.98], [0.5, 0.98]]) s.box({ x: lx, z: lz, w: 0.07, h: 1.75, d: 0.07, color: '#ffffff', collide: false });
+    s.box({ y: 1.15, w: 1.0, h: 0.12, d: 2.0, color: '#ffffff', collide: false });
+    s.box({ y: 1.27, w: 0.92, h: 0.16, d: 1.9, color, collide: false });
+    s.collider(-0.55, 1.15, -1.0, 0.55, 1.45, 1.0, { hideTop: true });
+  });
+}
+
+export function hotTub(s, x, z, { r = 1.2 } = {}) {
+  s.cyl({ x, z, r, h: 0.6, color: '#9aa3ad', seg: 32, hideTop: true });
+  s.cyl({ x, z, y: 0.6, r: r - 0.12, h: 0.01, color: '#8fe3f0', seg: 32, collide: false });
+}
+
+export function pingPong(s, x, z, rot) {
+  s.at(x, z, rot, () => {
+    for (const [lx, lz] of [[-1.1, -0.6], [1.1, -0.6], [-1.1, 0.6], [1.1, 0.6]]) s.box({ x: lx, z: lz, w: 0.06, h: 0.72, d: 0.06, color: '#2a2733', collide: false });
+    s.box({ y: 0.72, w: 2.5, h: 0.05, d: 1.4, color: '#2f5bea', hideTop: true, collide: false });
+    s.box({ y: 0.77, w: 0.02, h: 0.15, d: 1.5, color: '#ffffff', collide: false });
+    s.collider(-1.25, 0, -0.7, 1.25, 0.78, 0.7, { hideTop: true });
+  });
+}

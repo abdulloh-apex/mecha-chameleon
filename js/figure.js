@@ -189,6 +189,18 @@ export const HATS = {
   tophat: { label: 'Top hat', price: 120 },
   bunny: { label: 'Bunny ears', price: 150 },
   crown: { label: 'Crown', price: 250 },
+  cowboy: { label: 'Cowboy hat', price: 140 },
+  chef: { label: 'Chef hat', price: 110 },
+  viking: { label: 'Viking helmet', price: 220 },
+  wizard: { label: 'Wizard hat', price: 200 },
+  pirate: { label: 'Pirate hat', price: 180 },
+  halo: { label: 'Halo', price: 300 },
+  headphones: { label: 'Headphones', price: 160 },
+  cat: { label: 'Cat ears', price: 120 },
+  flowers: { label: 'Flower crown', price: 170 },
+  propeller: { label: 'Propeller cap', price: 190 },
+  antlers: { label: 'Antlers', price: 230 },
+  astro: { label: 'Space helmet', price: 350 },
 };
 
 function mergeGeos(list) {
@@ -212,6 +224,19 @@ export const POSE_ORDER = ['stand', 'point', 'facepalm', 'oops', 'cheer', 'star'
 const STANDING = new Set(['stand', 'point', 'facepalm', 'oops', 'cheer']);
 const VEC_KEYS = ['body', 'spine', 'neck', 'shL', 'elL', 'shR', 'elR', 'hpL', 'knL', 'hpR', 'knR'];
 
+// Brush styles: pick between two colors by where the texel is in the room
+// (u runs along the camera's right side, so stripes line up with what you see).
+function patColor(wx, wy, wz, id, rgb, pat) {
+  const u = wx * pat.rx + wz * pat.rz, s = pat.s;
+  switch (pat.kind) {
+    case 'stripes': return (Math.floor(u / s) & 1) ? pat.rgb2 : rgb;
+    case 'checker': return ((Math.floor(u / s) + Math.floor(wy / s)) & 1) ? pat.rgb2 : rgb;
+    case 'dots': { const fu = u / s - Math.floor(u / s) - 0.5, fv = wy / s - Math.floor(wy / s) - 0.5; return fu * fu + fv * fv < 0.07 ? pat.rgb2 : rgb; }
+    case 'spray': { const h = ((Math.imul(id, 2654435761) >>> 0) % 1000) / 1000; return h < 0.32 ? pat.rgb2 : rgb; }
+    default: return rgb;
+  }
+}
+
 export class Figure {
   constructor({ name = 'You', isPlayer = false, seed = 1 } = {}) {
     this.name = name; this.isPlayer = isPlayer; this.seed = seed;
@@ -234,7 +259,7 @@ export class Figure {
 
   addPart(name, region, geo, size, parent, position, scale) {
     const p = new PaintPart(name, geo, size, this);
-    p.region = region;
+    p.region = region; p.seed = this.parts.length * 7919;
     if (position) p.mesh.position.copy(position);
     if (scale) p.mesh.scale.copy(scale);
     parent.add(p.mesh);
@@ -301,6 +326,50 @@ export class Figure {
         spikes.push(g);
       }
       add('hatSpikes', mergeGeos(spikes), 64, V(0, 0, 0));
+    } else if (name === 'cowboy') {
+      add('hatBrim', new THREE.SphereGeometry(1, 28, 10), 64, V(0, 0.25, 0), V(0.25, 0.018, 0.22));
+      add('hatTop', new THREE.CylinderGeometry(0.085, 0.1, 0.12, 24, 1, false), 64, V(0, 0.32, 0), V(1, 1, 0.85));
+    } else if (name === 'chef') {
+      add('hatBand', new THREE.CylinderGeometry(0.115, 0.11, 0.1, 24, 1, true), 64, V(0, 0.28, 0));
+      add('hatTop', new THREE.SphereGeometry(0.15, 24, 14), 64, V(0, 0.39, 0), V(1, 0.7, 1));
+    } else if (name === 'viking') {
+      add('hatTop', new THREE.SphereGeometry(0.155, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.52), 64, V(0, 0.13, 0), V(1, 1.08, 1));
+      for (const sd of [-1, 1]) add('hatHorn', new THREE.ConeGeometry(0.035, 0.17, 12), 32, V(sd * 0.17, 0.27, 0), null, E(0, 0, -sd * 0.9));
+    } else if (name === 'wizard') {
+      add('hatBrim', new THREE.SphereGeometry(1, 24, 8), 64, V(0, 0.24, 0), V(0.21, 0.012, 0.21));
+      add('hatTop', new THREE.ConeGeometry(0.12, 0.36, 24, 1, true), 64, V(-0.02, 0.42, 0), null, E(0, 0, 0.18));
+    } else if (name === 'pirate') {
+      add('hatBrim', new THREE.CylinderGeometry(0.2, 0.2, 0.08, 3, 1, false), 64, V(0, 0.28, 0), V(1, 1, 0.9), E(0, Math.PI / 2, 0));
+      add('hatTop', new THREE.SphereGeometry(0.12, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), 64, V(0, 0.3, 0));
+    } else if (name === 'halo') {
+      add('hatHalo', new THREE.TorusGeometry(0.1, 0.016, 10, 32), 32, V(0, 0.42, 0), null, E(Math.PI / 2, 0, 0));
+    } else if (name === 'headphones') {
+      add('hatBand', new THREE.TorusGeometry(0.16, 0.018, 8, 28, Math.PI), 64, V(0, 0.14, 0));
+      for (const sd of [-1, 1]) add('hatCup', new THREE.CylinderGeometry(0.06, 0.06, 0.05, 18), 32, V(sd * 0.16, 0.13, 0), null, E(0, 0, Math.PI / 2));
+    } else if (name === 'cat') {
+      for (const sd of [-1, 1]) add('hatEar', new THREE.ConeGeometry(0.05, 0.1, 4), 32, V(sd * 0.085, 0.3, 0), V(1, 1, 0.55), E(0, Math.PI / 4, -sd * 0.35));
+    } else if (name === 'flowers') {
+      add('hatBand', new THREE.TorusGeometry(0.135, 0.018, 8, 32), 64, V(0, 0.24, 0), null, E(Math.PI / 2 - 0.12, 0, 0));
+      const fl = [];
+      for (let i = 0; i < 8; i++) {
+        const a = i / 8 * Math.PI * 2; const g = new THREE.SphereGeometry(0.03, 10, 8);
+        g.translate(Math.cos(a) * 0.135, 0.245 + Math.sin(a) * 0.016, Math.sin(a) * 0.135);
+        const uv = g.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setX(k, (i + uv.getX(k) * 0.96 + 0.02) / 8);
+        fl.push(g);
+      }
+      add('hatFlowers', mergeGeos(fl), 64, V(0, 0, 0));
+    } else if (name === 'propeller') {
+      add('hatTop', new THREE.SphereGeometry(0.147, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), 64, V(0, 0.135, 0));
+      add('hatStem', new THREE.CylinderGeometry(0.012, 0.012, 0.07, 8), 32, V(0, 0.31, 0));
+      add('hatBlade', new THREE.BoxGeometry(0.26, 0.008, 0.04), 32, V(0, 0.35, 0), null, E(0, 0.6, 0));
+    } else if (name === 'antlers') {
+      for (const sd of [-1, 1]) {
+        add('hatAntler', new THREE.CylinderGeometry(0.014, 0.02, 0.2, 8), 32, V(sd * 0.09, 0.36, 0), null, E(0, 0, -sd * 0.45));
+        add('hatTine', new THREE.CylinderGeometry(0.011, 0.014, 0.1, 8), 32, V(sd * 0.16, 0.43, 0), null, E(0, 0, sd * 0.5));
+      }
+    } else if (name === 'astro') {
+      add('hatBowl', new THREE.SphereGeometry(0.21, 28, 18), 64, V(0, 0.14, 0.01));
+      add('hatRing', new THREE.TorusGeometry(0.17, 0.025, 10, 28), 64, V(0, -0.04, 0.01), null, E(Math.PI / 2, 0, 0));
     }
   }
 
@@ -350,7 +419,7 @@ export class Figure {
     for (const p of this.parts) p.updateWorld();
   }
 
-  dab(point, radius, rgb, opacity = 1, hardness = 0.55) {
+  dab(point, radius, rgb, opacity = 1, hardness = 0.55, pat = null) {
     const r2 = radius * radius; const inner = radius * hardness;
     for (const part of this.parts) {
       part.updateWorld();
@@ -364,10 +433,18 @@ export class Figure {
         let a = d <= inner ? 1 : 1 - (d - inner) / (radius - inner);
         a = a * a * (3 - 2 * a) * opacity;
         const i = T[k] * 4;
-        D[i] += (rgb[0] - D[i]) * a; D[i + 1] += (rgb[1] - D[i + 1]) * a; D[i + 2] += (rgb[2] - D[i + 2]) * a;
+        const c = pat ? patColor(Wd[k * 3], Wd[k * 3 + 1], Wd[k * 3 + 2], T[k] + part.seed, rgb, pat) : rgb;
+        D[i] += (c[0] - D[i]) * a; D[i + 1] += (c[1] - D[i + 1]) * a; D[i + 2] += (c[2] - D[i + 2]) * a;
       }
       part.dirty = true;
     }
+  }
+
+  // see-through, for the Ghost power
+  setOpacity(a) {
+    if (this.opacity === a) return;
+    this.opacity = a;
+    for (const p of this.parts) { p.material.transparent = a < 1; p.material.opacity = a; p.material.depthWrite = a >= 1; p.material.needsUpdate = true; }
   }
 
   fillPart(part, rgb) {
@@ -377,8 +454,17 @@ export class Figure {
   }
 
   // Fill covers the whole region you tapped: head, body, one arm or one leg
-  fillGroup(part, rgb) {
-    for (const p of this.parts) if (p.region === part.region) this.fillPart(p, rgb);
+  fillGroup(part, rgb, pat = null) {
+    for (const p of this.parts) {
+      if (p.region !== part.region) continue;
+      if (!pat) { this.fillPart(p, rgb); continue; }
+      p.updateWorld(); const Wd = p.world, T = p.texels, D = p.data;
+      for (let k = 0; k < T.length; k++) {
+        const c = patColor(Wd[k * 3], Wd[k * 3 + 1], Wd[k * 3 + 2], T[k] + p.seed, rgb, pat); const i = T[k] * 4;
+        D[i] = c[0]; D[i + 1] = c[1]; D[i + 2] = c[2];
+      }
+      p.dirty = true;
+    }
   }
 
   fillAll(rgb) { for (const p of this.parts) this.fillPart(p, rgb); }

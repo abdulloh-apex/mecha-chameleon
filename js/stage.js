@@ -90,6 +90,7 @@ export class Stage {
   }
 
   dispose() {
+    if (this.shaftMat) this.shaftMat.dispose();
     this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); });
     for (const m of this.mats.values()) {
       if (m.map) m.map.dispose();
@@ -121,6 +122,33 @@ export class Stage {
     m.castShadow = cast; m.receiveShadow = receive;
     this.group.add(m);
     if (pick) this.pickables.push(m);
+    return m;
+  }
+
+  // a soft beam of daylight from a window into the room (local frame: window at z=0 facing +z)
+  shaft({ x = 0, y = 0.85, w = 1.2, h = 1.0, len = 2.6, drop = 0.75, strength = 0.22 } = {}) {
+    const top = y + h, d0 = 0.06;
+    const fz = d0 + Math.min(len, top / drop);      // where the beam meets the floor
+    const loc = [
+      [-w / 2, top, d0], [w / 2, top, d0], [w / 2, y, d0], [-w / 2, y, d0],                       // window end
+      [-w / 2, Math.max(0.02, top - (fz - d0) * drop), fz], [w / 2, Math.max(0.02, top - (fz - d0) * drop), fz],
+      [w / 2, 0.02, Math.min(fz + h * 0.9, fz + 1.2)], [-w / 2, 0.02, Math.min(fz + h * 0.9, fz + 1.2)],
+    ];
+    const pos = [], col = [], idx = [];
+    const warm = [1, 0.93, 0.78];
+    loc.forEach(([lx, ly, lz], i) => {
+      const [wx, wz] = this.tf(lx, lz);
+      pos.push(wx, ly, wz);
+      const k = i < 4 ? strength : 0; col.push(warm[0] * k, warm[1] * k, warm[2] * k);
+    });
+    for (const [a, b, c, d] of [[0, 1, 5, 4], [3, 2, 6, 7], [0, 3, 7, 4], [1, 2, 6, 5]]) idx.push(a, b, c, a, c, d);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setIndex(idx);
+    if (!this.shaftMat) this.shaftMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
+    const m = new THREE.Mesh(geo, this.shaftMat); m.userData.keep = true; m.userData.noAO = true; m.renderOrder = 2;
+    this.group.add(m);
     return m;
   }
 
@@ -353,6 +381,7 @@ export class Stage {
     this.stamp = new Int32Array(this.colliders.length); this.stampN = 0;
     // merge by material, shadow flags and 12 m chunk
     const buckets = new Map(); const keep = [];
+    const CH = this.W * this.D > 1500 ? 22 : 12;   // bigger pieces on huge maps: fewer draw calls
     const pickSet = new Set(this.pickables);
     this.group.updateMatrixWorld(true);
     for (const m of this.group.children.slice()) {
@@ -360,7 +389,7 @@ export class Stage {
       const geo = m.geometry; if (!geo.index) { keep.push(m); continue; }
       const mats = Array.isArray(m.material) ? m.material : [m.material];
       const groups = geo.groups.length ? geo.groups : [{ start: 0, count: geo.index.count, materialIndex: 0 }];
-      const chunk = Math.floor(m.position.x / 12) + ',' + Math.floor(m.position.z / 12);
+      const chunk = Math.floor(m.position.x / CH) + ',' + Math.floor(m.position.z / CH);
       for (const gr of groups) {
         const mat = mats[gr.materialIndex] || mats[0];
         const key = mat.uuid + '|' + m.castShadow + '|' + m.receiveShadow + '|' + chunk + '|' + pickSet.has(m);

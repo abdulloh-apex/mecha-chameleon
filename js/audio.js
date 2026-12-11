@@ -77,6 +77,7 @@ export class Sound {
       case 'join': this.tone(523, 0.12, { type: 'triangle', vol: 0.2 }); this.tone(784, 0.18, { type: 'triangle', vol: 0.2, at: 0.1 }); break;
       case 'leave': this.tone(784, 0.12, { type: 'triangle', vol: 0.18 }); this.tone(523, 0.18, { type: 'triangle', vol: 0.18, at: 0.1 }); break;
       case 'beep': this.tone(880, 0.12, { type: 'square', vol: 0.09 }); break;
+      case 'power': this.tone(330, 0.3, { type: 'sawtooth', vol: 0.07, to: 1320 }); this.tone(660, 0.25, { type: 'triangle', vol: 0.14, at: 0.12, to: 1760 }); this.noise(0.2, { vol: 0.08, freq: 3000, at: 0.05 }); break;
       case 'beepHi': this.tone(1320, 0.3, { type: 'square', vol: 0.1 }); break;
     }
   }

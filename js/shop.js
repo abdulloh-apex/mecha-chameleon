@@ -11,7 +11,32 @@ export const POWERUPS = {
   time: { label: 'Head start', desc: 'Get 10 more seconds to hide and paint.', price: 250, icon: '<svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .01 0zm1 4v5.2l3.6 2.1-1 1.7L11 13.3V7z"/></svg>' },
   scan: { label: 'Quick scan', desc: 'In Seek mode, Scan recharges in 8 seconds instead of 14.', price: 250, icon: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3a9 9 0 0 1 9 9h-2.5A6.5 6.5 0 0 0 12 5.5zM3 12a9 9 0 0 0 9 9v-2.5A6.5 6.5 0 0 1 5.5 12z"/></svg>' },
 };
-export const HAT_COLORS = { cap: '#e94f4f', beanie: '#3e86f5', party: '#ffc93c', tophat: '#2a2733', bunny: '#ffb3c7', crown: '#ffc93c' };
+export const HAT_COLORS = { cap: '#e94f4f', beanie: '#3e86f5', party: '#ffc93c', tophat: '#2a2733', bunny: '#ffb3c7', crown: '#ffc93c',
+  cowboy: '#a86b3c', chef: '#ffffff', viking: '#9aa3ad', wizard: '#6f45c4', pirate: '#1d1a33', halo: '#ffe14d', headphones: '#e94f4f',
+  cat: '#ff9ec4', flowers: '#ff7fb0', propeller: '#3e86f5', antlers: '#8a5a33', astro: '#d6f3ff' };
+
+const svg = (d) => `<svg viewBox="0 0 24 24">${d}</svg>`;
+// Powers are used up: buy them, then tap them during a round (once each per round).
+export const POWERS = {
+  decoy: { role: 'hide', label: 'Decoy', price: 60, desc: 'Leave a copy of yourself, painted and posed just like you. Seekers check it first.', icon: svg('<circle cx="8" cy="5" r="2.5"/><path d="M5 9h6v6H9.5v6h-3v-6H5z"/><circle cx="17" cy="5" r="2.5" opacity=".45"/><path d="M14 9h6v6h-1.5v6h-3v-6H14z" opacity=".45"/>') },
+  smoke: { role: 'hide', label: 'Smoke bomb', price: 50, desc: 'Puff! Seekers lose track of you and you are hidden for 3 seconds to get away.', icon: svg('<circle cx="8" cy="14" r="5"/><circle cx="15" cy="11" r="6"/><circle cx="17" cy="17" r="4"/>') },
+  freeze: { role: 'hide', label: 'Freeze ray', price: 70, desc: 'Seekers near you freeze for a few seconds.', icon: svg('<path d="M11 2h2v20h-2zM2 11h20v2H2zM4.9 6.3l1.4-1.4 12.8 12.8-1.4 1.4zM17.7 4.9l1.4 1.4L6.3 19.1l-1.4-1.4z"/>') },
+  ghost: { role: 'hide', label: 'Ghost', price: 80, desc: 'For 8 seconds you fade out and can move without being noticed.', icon: svg('<path d="M12 2a7 7 0 0 0-7 7v13l2.5-2 2.5 2 2-2 2 2 2.5-2 2.5 2V9a7 7 0 0 0-7-7zm-2.5 6.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zm5 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"/>') },
+  radar: { role: 'hide', label: 'Radar', price: 40, desc: 'See where every seeker is, even through walls, for 15 seconds.', icon: svg('<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 3a7 7 0 0 1 7 7h-2a5 5 0 0 0-5-5zm0 4a3 3 0 1 1 0 6 3 3 0 0 1 0-6z"/>') },
+  xray: { role: 'seek', label: 'X-ray', price: 70, desc: 'Hiders near you light up through walls for 2 seconds.', icon: svg('<path d="M12 5C6 5 2 12 2 12s4 7 10 7 10-7 10-7-4-7-10-7zm0 3.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7z"/>') },
+  speed: { role: 'seek', label: 'Rocket boots', price: 40, desc: 'Run super fast for 10 seconds without getting tired.', icon: svg('<path d="M13 2L4 14h6l-2 8 10-13h-6z"/>') },
+  heart: { role: 'seek', label: 'Extra heart', price: 50, desc: 'One more heart, so you can miss one more time.', icon: svg('<path d="M12 21s-8-5.3-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.7-8 11-8 11z"/>') },
+  clock: { role: 'seek', label: 'Extra time', price: 60, desc: 'Add 20 seconds to the clock.', icon: svg('<path d="M12 3a9 9 0 1 0 .01 0zm1 4v5.2l3.6 2.1-1 1.7L11 13.3V7z"/>') },
+  splash: { role: 'seek', label: 'Splash shot', price: 80, desc: 'Your next shot tags every hider close to where it lands.', icon: svg('<circle cx="12" cy="12" r="4"/><circle cx="4" cy="6" r="2"/><circle cx="20" cy="7" r="2.2"/><circle cx="5" cy="18" r="1.8"/><circle cx="19" cy="18" r="2"/>') },
+};
+
+// Brush styles paint two colors at once: the color you have and the one you had before.
+export const BRUSHES = {
+  spray: { label: 'Spray brush', price: 120, desc: 'Speckled paint, great for carpets, wood and stone.', icon: svg('<circle cx="5" cy="6" r="1.5"/><circle cx="11" cy="4" r="1.2"/><circle cx="17" cy="7" r="1.6"/><circle cx="7" cy="12" r="1.3"/><circle cx="14" cy="12" r="1.8"/><circle cx="20" cy="13" r="1.1"/><circle cx="5" cy="18" r="1.6"/><circle cx="12" cy="19" r="1.2"/><circle cx="18" cy="19" r="1.5"/>') },
+  stripes: { label: 'Stripe brush', price: 150, desc: 'Paints stripes in your two last colors. Brush size changes the stripe size.', icon: svg('<path d="M3 3h4v18H3zM10 3h4v18h-4zM17 3h4v18h-4z"/>') },
+  checker: { label: 'Checker brush', price: 200, desc: 'Paints a checkerboard in your two last colors, for tiled floors and walls.', icon: svg('<path d="M3 3h6v6H3zM15 3h6v6h-6zM9 9h6v6H9zM3 15h6v6H3zM15 15h6v6h-6z"/>') },
+  dots: { label: 'Dot brush', price: 150, desc: 'Paints polka dots in your two last colors.', icon: svg('<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="12" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/>') },
+};
 export { HATS, SKINS };
 
 let thumbs = null;
@@ -36,7 +61,7 @@ export function shopThumbs() {
     fig.setHat(name);
     for (const p of fig.parts) if (p.region === 'hat') fig.fillPart(p, hexToRgb(HAT_COLORS[name]));
     fig.flush(); fig.root.updateMatrixWorld(true);
-    cam.position.set(0.35, 1.32, 1.25); cam.lookAt(0, 1.16, 0);
+    cam.position.set(0.42, 1.38, 1.55); cam.lookAt(0, 1.2, 0);
     r.render(scene, cam); thumbs.hats[name] = canvas.toDataURL();
   }
   scene.remove(fig.root); fig.dispose();

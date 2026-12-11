@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { softDot } from './textures.js';
 
-const EYE_COLORS = { calm: new THREE.Color('#5ff2ff'), curious: new THREE.Color('#ffd23f'), alert: new THREE.Color('#ff3b5c'), off: new THREE.Color('#3a4066') };
+const EYE_COLORS = { calm: new THREE.Color('#5ff2ff'), curious: new THREE.Color('#ffd23f'), alert: new THREE.Color('#ff3b5c'), off: new THREE.Color('#3a4066'), frozen: new THREE.Color('#bff0ff') };
 let glowTex = null;
 
 function coneMaterial(L) {
@@ -28,6 +28,12 @@ export const SKINS = {
   sunny: { label: 'Sunny', price: 100, body: '#ffc83d', accent: '#1d1a33' },
   galaxy: { label: 'Galaxy', price: 300, body: '#3b1f6e', accent: '#5ff2ff' },
   gold: { label: 'Gold', price: 400, body: '#d9a520', accent: '#fff3c4', metal: 0.8 },
+  lava: { label: 'Lava', price: 180, body: '#3a1410', accent: '#ff5a1f' },
+  ocean: { label: 'Ocean', price: 150, body: '#1565a8', accent: '#7ff0ff' },
+  candy: { label: 'Candy', price: 150, body: '#ff9ec4', accent: '#ffffff' },
+  ninja: { label: 'Ninja', price: 220, body: '#15141c', accent: '#e94f4f' },
+  army: { label: 'Army', price: 200, body: '#4f6b3a', accent: '#c9b07a' },
+  ice: { label: 'Ice', price: 260, body: '#bfe9ff', accent: '#2f5bea', metal: 0.6 },
 };
 export class Seeker {
   constructor({ controlled = false, skill = 1, name = 'Seeker' } = {}) {
@@ -170,6 +176,11 @@ export class Seeker {
 
   // ctx: { stage, hiders, getVis(seeker, hider), onCatch(seeker, hider), rand, others }
   update(dt, ctx) {
+    if (this.frozenT > 0) {   // hit by a Freeze ray
+      this.frozenT -= dt; this.animate(dt * 0.05);
+      if (this.frozenT <= 0) this.setEye(this.state === 'chase' ? 'alert' : 'calm');
+      return;
+    }
     this.animate(dt);
     if (this.controlled || this.state === 'dock' || this.state === 'off') return;
     this.timer -= dt;

@@ -17,6 +17,7 @@
 <canvas id="game"></canvas>
 <div id="vignette"></div>
 <div id="flash"></div>
+<div class="frozen-fx" id="frozenFx"></div>
 <div id="labels"></div>
 
 <div id="ui">
@@ -79,6 +80,7 @@
       <div class="hiders" id="hiders"></div>
       <div class="hud-center">
         <div class="phase"><span id="phaseLabel">Hide and paint</span><b id="phaseTime">1:10</b></div>
+        <div class="hearts" id="hearts"></div>
         <div class="meter" id="meter">
           <div class="meter-label"><span id="meterName">Camo</span><b id="meterVal">0%</b></div>
           <div class="meter-bar"><i id="meterFill"></i></div>
@@ -87,6 +89,8 @@
       <button class="icon-btn" id="btnPause" aria-label="Pause"><svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg></button>
     </div>
     <div class="feed" id="feed"></div>
+    <div class="powers" id="powers"></div>
+    <div class="sneaky" id="sneaky"></div>
     <div class="tip" id="tip"></div>
     <div class="actions" id="actions">
       <button class="pill" id="btnReady">I'm hidden</button>
@@ -117,6 +121,11 @@
           <i class="size-dot" id="sizeDot"></i>
           <input type="range" id="brushSize" min="0" max="4" step="1" value="2" aria-label="Brush size">
         </label>
+        <label class="seg size shade" title="Lighter or darker">
+          <i class="shade-ic"></i>
+          <input type="range" id="shade" min="-4" max="4" step="1" value="0" aria-label="Lighter or darker">
+        </label>
+        <button class="tool style" id="btnStyle"><i class="style-ic" id="styleIc"></i><span id="styleName">Solid</span></button>
         <button class="tool" id="btnUndo"><svg viewBox="0 0 24 24"><path d="M9 5L3 10.5 9 16v-3.6c4.2 0 7.3 1.1 9.5 4.6-.8-4.6-3.6-8.7-9.5-9.3z"/></svg><span>Undo</span></button>
         <button class="done" id="btnDone">Done</button>
       </div>
@@ -151,7 +160,7 @@
       <div class="toggles col">
         <button class="toggle" data-toggle="sfx">Sound effects</button>
         <button class="toggle" data-toggle="music">Music</button>
-        <button class="toggle" data-toggle="hq">Sharp graphics</button>
+        <button class="toggle" data-toggle="hq">Best graphics</button>
       </div>
       <button class="btn primary" data-close>Close</button>
     </div>
@@ -162,8 +171,8 @@
       <h2>How to play</h2>
       <div class="how-grid">
         <div><h3>Hide</h3><p>You start as a plain white figure. Find a spot, tap Paint, use the Picker to copy colors from the room, change the brush size with the slider, and brush the colors onto your body. The camo meter shows how well you blend in from where your camera is.</p><p>When the seekers wake up, hold still. They notice anything that moves or stands out. If one spots you, run! Get out of its sight and it gives up. Taunt for extra coins, but seekers come to look.</p>
-        <h3>Seek</h3><p>The bots have painted themselves into the room. Walk around and tap anything that looks a little off. A wrong tap costs 3 seconds, and a hider next to it may run away. Catch runners for extra coins.</p></div>
-        <div><h3>Friends</h3><p>Make a room and send the 4-letter code to your friends. One player is the seeker robot and the others hide. Everyone gets a turn as the seeker.</p><h3>Coins, quests and levels</h3><p>Every round earns coins and XP. Do the daily quests for more coins. Spend coins in the shop on hats, robot colors and power-ups.</p><h3>Controls</h3><p>Move with WASD or the stick. Hold Shift or Run to sprint. Drag to look, scroll or pinch to zoom. Space jumps, E opens paint, Q changes pose, T taunts.</p></div>
+        <h3>Seek</h3><p>The bots have painted themselves into the room. Walk around and tap anything that looks a little off. Every wrong shot costs a heart, and a hider next to it may run away. Catch runners for extra coins.</p></div>
+        <div><h3>Friends</h3><p>Make a room and send the 4-letter code to your friends. One player is the seeker robot and the others hide. Everyone gets a turn as the seeker.</p><h3>Coins, shop and powers</h3><p>Every round earns coins and XP, and daily quests give more. In the shop: hats, robot colors, brush styles (stripes, checkers, dots, spray) and powers like Decoy, Smoke bomb, Freeze ray, Ghost, Radar, X-ray and Rocket boots. Tap a power during a round to use it.</p><h3>Controls</h3><p>Move with WASD or the stick. Hold Shift or Run to sprint. Drag to look, scroll or pinch to zoom. Space jumps, E opens paint, Q changes pose, T taunts.</p></div>
       </div>
       <button class="btn primary" data-close>Got it</button>
     </div>
@@ -226,6 +235,7 @@
         <div class="map-name"><small>Room</small><b id="lobbyMap">Toy Room</b></div>
         <button class="arrow" id="mapNext" aria-label="Next room"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
       </div>
+      <button class="toggle infect" id="infectT">Found hiders become seekers</button>
       <button class="btn primary" id="btnStartRound">Start round</button>
       <button class="btn" id="btnLeave">Leave room</button>
     </div>

@@ -5,7 +5,7 @@ import { Figure, POSES, POSE_ORDER, HATS, noise3, poseThumbnails } from './figur
 import { Vision } from './camo.js';
 import { Seeker, SKINS, SEEKER_SCALE } from './seekers.js';
 import { online, onOnline, ensureJoined, syncMe, probeBoard, isDefaultName, rename, NAME_MSG, cleanName, nameError, submitRound, loadBoard } from './online.js';
-import { POWERUPS, HAT_COLORS, shopThumbs } from './shop.js';
+import { POWERUPS, POWERS, BRUSHES, HAT_COLORS, shopThumbs } from './shop.js';
 import { Room, newCode, cleanCode } from './net.js';
 import { BotHider, BOT_NAMES } from './bots.js';
 import { Input } from './input.js';
@@ -22,7 +22,9 @@ const isTouch = matchMedia('(pointer: coarse)').matches;
 const SAVE_KEY = 'crownChameleon.v1';
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'); } catch { saved = {}; }
-const save = Object.assign({ stars: {}, sfx: true, music: true, hq: !isTouch, tips: {}, recent: [], coins: 0, hat: null, robot: 'navy', owned: { hats: [], skins: ['navy'], up: [] }, namePrompted: false, xp: 0 }, saved);
+const save = Object.assign({ stars: {}, sfx: true, music: true, hq: !isTouch, tips: {}, recent: [], coins: 0, hat: null, robot: 'navy', owned: { hats: [], skins: ['navy'], up: [] }, namePrompted: false, xp: 0, inv: {}, brushMode: 'solid' }, saved);
+if (!save.owned.brushes) save.owned.brushes = [];
+if (!save.inv || typeof save.inv !== 'object') save.inv = {};
 save.owned = Object.assign({ hats: [], skins: ['navy'], up: [] }, save.owned);
 const hasUp = (k) => save.owned.up.includes(k);
 const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* private mode */ } };
@@ -51,15 +53,62 @@ scene.add(hemi, sun, sun.target);
 function applyQuality() {
   const pr = Math.min(window.devicePixelRatio || 1, save.hq ? 2 : 1.25);
   renderer.setPixelRatio(pr);
-  const size = save.hq ? 2048 : 1024;
+  const size = save.hq ? (isTouch ? 2048 : 4096) : 1024;
   if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+  if (save.hq) setupPost(); else dropPost();
+  tuneShafts();
   resize();
 }
+// light beams add up differently with and without best graphics
+function tuneShafts() { if (G.stage && G.stage.shaftMat) G.stage.shaftMat.opacity = post && save.hq ? 1 : 0.45; }
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h, false);
   camera.aspect = w / h; camera.fov = w / h < 1 ? 68 : 55; camera.updateProjectionMatrix();
+  if (post) { post.composer.setPixelRatio(renderer.getPixelRatio()); post.composer.setSize(w, h); }
 }
+
+// ---- best graphics: soft shadows in corners (ambient occlusion) and a gentle vignette
+let post = null, postLoading = false;
+const VignetteShader = {
+  uniforms: { tDiffuse: { value: null }, amount: { value: 0.32 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: 'uniform sampler2D tDiffuse; uniform float amount; varying vec2 vUv; void main(){ vec4 c = texture2D(tDiffuse, vUv); vec2 d = vUv - 0.5; c.rgb *= 1.0 - amount * dot(d, d) * 1.8; gl_FragColor = c; }',
+};
+async function setupPost() {
+  if (post || postLoading || G.noPost || location.search.includes('nopost')) return;
+  postLoading = true;
+  try {
+    const M = await import('./lib/post.min.js');
+    if (!save.hq) return;
+    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
+    const composer = new M.EffectComposer(renderer, rt);
+    composer.addPass(new M.RenderPass(scene, camera));
+    const gtao = new M.GTAOPass(scene, camera, size.x, size.y);
+    // work at half size on sharp screens: it costs a lot and looks the same
+    const half = renderer.getPixelRatio() > 1.2;
+    const setSize = gtao.setSize.bind(gtao);
+    gtao.setSize = (w, h) => setSize(half ? Math.ceil(w / 2) : w, half ? Math.ceil(h / 2) : h);
+    gtao.setSize(size.x, size.y);
+    gtao.updateGtaoMaterial({ radius: 0.5, distanceExponent: 1.5, thickness: 1.5, scale: 1.0, samples: isTouch ? 8 : 12 });
+    gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: isTouch ? 8 : 12 });
+    gtao.blendIntensity = 0.85;
+    // see-through things (vision cones, light beams, effects) do not make shadows
+    const hide = gtao._overrideVisibility.bind(gtao);
+    gtao._overrideVisibility = function () {
+      hide(); const c = this._visibilityCache;
+      this.scene.traverse(o => { if (o.isMesh && o.visible && (o.userData.noAO || (o.material && o.material.transparent))) { o.visible = false; c.push(o); } });
+    };
+    composer.addPass(gtao);
+    composer.addPass(new M.ShaderPass(VignetteShader));
+    composer.addPass(new M.OutputPass());
+    post = { composer, gtao };
+    tuneShafts(); resize();
+  } catch (e) { console.warn('Best graphics are not available here', e); G.noPost = true; }
+  finally { postLoading = false; }
+}
+function dropPost() { if (post) { post.composer.dispose(); post.gtao.dispose(); post = null; } }
 window.addEventListener('resize', resize);
 
 const sound = new Sound(); sound.setSfx(save.sfx); sound.setMusic(save.music);
@@ -73,7 +122,7 @@ const raycaster = new THREE.Raycaster();
 const G = {
   state: 'loading', mode: 'hide', stageIdx: 0, stage: null,
   player: null, robot: null, bots: [], seekers: [], hiders: [],
-  phaseT: 0, painting: false, tool: 'brush', brush: 0.1, color: [87, 212, 104],
+  phaseT: 0, painting: false, tool: 'brush', brush: 0.1, color: [87, 212, 104], color2: [255, 255, 255],
   undo: [], snaps: 2, paused: false, clock: 0, stats: {}, showcase: null, menuSeeker: null,
   vision, fx, rand: rng(Date.now() & 0xffff),
 };
@@ -82,15 +131,15 @@ const PRESETS = ['#ffffff', '#1d1a33', '#e94f4f', '#ff8a2b', '#ffc93c', '#57d468
 
 
 G.hideFromCapture = () => {
-  const list = [fx.group];
+  const list = [fx.group, atmo];
   if (G.player) list.push(G.player.root);
   if (G.robot) list.push(G.robot.root);
   for (const b of G.bots) list.push(b.root);
   for (const s of G.seekers) list.push(s.root);
   if (G.showcase) list.push(G.showcase.root);
   if (G.menuSeeker) list.push(G.menuSeeker.root);
-  if (G.netSeeker) list.push(G.netSeeker.root);
-  for (const h of G.hiders) if (h.netId) list.push(h.root);
+  for (const ns of G.netSeekers || []) list.push(ns.root);
+  for (const h of G.hiders) if (h.netId || h.decoy) list.push(h.root);
   return list;
 };
 
@@ -112,6 +161,35 @@ function loadStage(idx) {
   Object.assign(sun.shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: 1, far: half * 2 + 45 });
   sun.shadow.camera.updateProjectionMatrix();
   document.body.style.background = def.bg;
+  buildAtmo(); tuneShafts();
+}
+
+// ---- floating dust that catches the light
+const atmo = new THREE.Group(); scene.add(atmo);
+let dust = null;
+function buildAtmo() {
+  if (dust) { atmo.remove(dust); dust.geometry.dispose(); dust.material.dispose(); dust = null; }
+  const st = G.stage; const n = Math.min(900, Math.round(st.W * st.D * 0.9));
+  const pos = new Float32Array(n * 3); const seed = new Float32Array(n);
+  for (let i = 0; i < n; i++) { pos[i * 3] = (Math.random() - 0.5) * st.W; pos[i * 3 + 1] = 0.2 + Math.random() * (st.wallH - 0.3); pos[i * 3 + 2] = (Math.random() - 0.5) * st.D; seed[i] = Math.random() * 100; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d');
+  const gr = x.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 32, 32);
+  const m = new THREE.PointsMaterial({ size: 0.045, map: new THREE.CanvasTexture(c), transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, color: '#fff3d6' });
+  dust = new THREE.Points(g, m); dust.userData.seed = seed; dust.frustumCulled = false;
+  atmo.add(dust);
+}
+function updateAtmo(dt) {
+  if (!dust) return;
+  const p = dust.geometry.attributes.position; const a = p.array; const sd = dust.userData.seed; const t = G.clock;
+  const h = G.stage.wallH;
+  for (let i = 0; i < sd.length; i++) {
+    a[i * 3] += Math.sin(t * 0.3 + sd[i]) * 0.04 * dt;
+    a[i * 3 + 1] += (Math.cos(t * 0.23 + sd[i] * 1.7) * 0.03 + 0.008) * dt;
+    a[i * 3 + 2] += Math.cos(t * 0.27 + sd[i] * 0.6) * 0.04 * dt;
+    if (a[i * 3 + 1] > h - 0.1) a[i * 3 + 1] = 0.2;
+  }
+  p.needsUpdate = true;
 }
 
 function clearEntities() {
@@ -123,10 +201,11 @@ function clearEntities() {
   if (G.showcase) { kill(G.showcase.root); G.showcase.dispose(); }
   if (G.menuSeeker) kill(G.menuSeeker.root);
   for (const h of G.hiders) if (h.netId) { kill(h.root); h.dispose(); }
-  if (G.netSeeker) kill(G.netSeeker.root);
-  G.player = G.robot = G.showcase = G.menuSeeker = G.netSeeker = null;
+  for (const ns of G.netSeekers || []) kill(ns.root);
+  for (const d of G.decoys || []) { kill(d.root); d.dispose(); }
+  G.player = G.robot = G.showcase = G.menuSeeker = G.netSeeker = null; G.netSeekers = []; G.decoys = [];
   G.bots = []; G.seekers = []; G.hiders = [];
-  vision.hideList = [fx.group];
+  vision.hideList = [fx.group, atmo];
   visCache.clear(); visQueue.clear();
   fx.clear(); clearLabels();
 }
@@ -200,12 +279,13 @@ const fmt = (t) => { t = Math.max(0, Math.ceil(t)); return Math.floor(t / 60) + 
 function renderHiders() {
   const el = $('hiders'); el.innerHTML = '';
   if (G.mode === 'seek' || (G.mode === 'party' && G.role === 'seeker')) {
-    const list = G.mode === 'seek' ? G.bots.map(b => b.cham) : G.hiders.filter(h => !h.left);
+    const list = G.mode === 'seek' ? G.bots.map(b => b.cham) : G.hiders.filter(h => !h.left && !h.decoy);
     const found = list.filter(h => h.caught).length;
     const c = document.createElement('div'); c.className = 'count'; c.textContent = `Found ${found}/${list.length}`; el.appendChild(c);
     return;
   }
   for (const h of G.hiders) {
+    if (h.decoy || h.left) continue;
     const d = document.createElement('div'); d.className = 'hider' + (h === G.player ? ' you' : '') + (h.caught ? ' out' : '');
     d.style.background = rgbToHex(h.averageColor()); d.title = h.name; el.appendChild(d);
   }
@@ -214,6 +294,7 @@ function renderHiders() {
 // ---------------------------------------------------------------- vision scheduling
 const visCache = new Map(); const visQueue = new Map();
 function getVis(seeker, hider, eye) {
+  if (hider.ghostT > 0) return 0;
   const key = seeker.id + ':' + hider.uid;
   const c = visCache.get(key);
   const stale = !c || G.clock - c.t > 0.5 || c.eye.distanceToSquared(eye) > 0.6 || (hider.lastMove || 0) > c.t;
@@ -253,7 +334,7 @@ function renderStages() {
     const hs = save.stars['hide:' + s.id] || 0, ss = save.stars['seek:' + s.id] || 0; total += hs + ss;
     const b = document.createElement('button'); b.className = 'stage' + (i === G.stageIdx ? ' sel' : '');
     b.innerHTML = `<span class="sw">${s.swatch.map(c => `<i style="background:${c}"></i>`).join('')}</span>
-      <b>${s.name}${s.big ? '<em class="big">Big</em>' : ''}</b><small>${s.blurb}</small>
+      <b>${s.name}${s.huge ? '<em class="big huge">Huge</em>' : s.big ? '<em class="big">Big</em>' : ''}</b><small>${s.blurb}</small>
       <span class="st" title="Hide stars ${hs}/3, Seek stars ${ss}/3"><i class="dot hide"></i>${stars(hs)}<i class="dot seek"></i>${stars(ss)}<em class="lvl ${s.level}">${s.level}</em></span>`;
     b.addEventListener('click', () => { sound.init(); sound.play('click'); if (G.stageIdx !== i) { loadStage(i); setupShowcase(); } renderStages(); });
     list.appendChild(b);
@@ -374,6 +455,7 @@ function startRound(mode) {
   G.diff = D; G.rand = rng((Date.now() ^ (G.stageIdx * 7919)) & 0xffffff);
   G.stats = { maxSusp: 0, camoAtSeek: 0, seekSurvived: 0, misses: 0, found: 0, botsCaught: 0 };
   G.undo = []; G.snaps = hasUp('snap') ? 3 : 2; G.painting = false; G.tool = 'brush';
+  G.hearts = mode === 'seek' ? 5 : null; G.maxHearts = 5; G.outOfHearts = false;
   const hatKeys = Object.keys(HATS);
   let uid = 1;
   const spawn = def.spawn; const dock = def.dock;
@@ -440,6 +522,7 @@ function startRound(mode) {
   $('btnReady').disabled = false; $('btnPaint').disabled = false;
   $('phaseLabel').parentElement.classList.remove('hurry');
   setActions(true);
+  resetPowers();
 }
 
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(G.rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
@@ -504,6 +587,146 @@ function jump() {
   p.vel.y = 7.4; p.onGround = false; p.lastMove = G.clock; sound.play('jump');
 }
 
+// ---------------------------------------------------------------- powers
+// Bought in the shop and used up. Each kind can be used once per round.
+function myRole() { return G.mode === 'seek' || (G.mode === 'party' && G.role === 'seeker') ? 'seek' : 'hide'; }
+function resetPowers() {
+  G.used = new Set(); G.decoys = [];
+  G.radarT = G.xrayT = G.speedT = G.frozenT = 0; G.splashNext = false; G.seekerOut = false;
+  G.stats.sneaky = 0; sneakyT = 0; sneakyShow = 0;
+  renderPowers(); renderHearts();
+}
+function renderPowers() {
+  const box = $('powers'); if (!box) return;
+  const live = ['intro', 'hide', 'seek', 'count'].includes(G.state) && !(G.player && G.player.caught) && !G.seekerOut;
+  const role = myRole();
+  const list = Object.entries(POWERS).filter(([k, p]) => p.role === role && ((save.inv[k] || 0) > 0 || G.used.has(k)));
+  const key = live + role + list.map(([k]) => k + (save.inv[k] || 0) + G.used.has(k)).join();
+  if (box.dataset.k === key) return;
+  box.dataset.k = key;
+  box.innerHTML = live ? list.map(([k, p]) => `<button class="${p.role}${G.used.has(k) ? ' used' : ''}" data-pow="${k}" aria-label="${p.label}" title="${p.label}">${p.icon}<i>${save.inv[k] || 0}</i></button>`).join('') : '';
+}
+$('powers').addEventListener('click', (e) => { const b = e.target.closest('button[data-pow]'); if (b) usePower(b.dataset.pow); });
+function usePower(k) {
+  const p = POWERS[k]; if (!p || G.used.has(k) || !(save.inv[k] > 0) || G.paused) return;
+  if (p.role !== myRole()) return;
+  const hunting = G.state === 'seek';
+  if (k !== 'decoy' && !hunting) { tip('pw-wait', p.role === 'hide' ? 'Save this power for when the seekers are searching.' : 'Use this power when the search starts.', 4); return; }
+  if (k === 'decoy' && (!G.player || G.player.caught || G.painting)) return;
+  save.inv[k]--; persist(); G.used.add(k); sound.play('power');
+  const me = G.player ? G.player.root.position.clone() : G.robot ? G.robot.pos.clone() : new THREE.Vector3();
+  switch (k) {
+    case 'decoy': {
+      const d = spawnDecoy(G.player.root.position.clone(), G.player.root.rotation.y, G.player.pose, save.hat, G.player.snapshot());
+      if (G.mode === 'party') partySend('decoy', { id: myPid, x: +me.x.toFixed(2), y: +me.y.toFixed(2), z: +me.z.toFixed(2), r: +G.player.root.rotation.y.toFixed(2), p: POSE_ORDER.indexOf(G.player.pose), h: save.hat || '', img: G.player.paintImage(0.8) });
+      d.netId = null; feed('Decoy placed! Now sneak away from it.');
+      break;
+    }
+    case 'smoke':
+      smokeFx(me);
+      for (const sk of G.seekers) if (sk.target === G.player || sk.state === 'chase' || sk.state === 'investigate') { sk.susp.set(G.player, 0); sk.bored.set(G.player, 6); if (sk.state === 'chase' || sk.state === 'investigate') { sk.state = 'look'; sk.timer = 2; sk.target = null; sk.path = []; sk.alert = ''; } }
+      setGhost(G.player, 3);
+      if (G.mode === 'party') { partySend('smoke', { x: +me.x.toFixed(2), y: +me.y.toFixed(2), z: +me.z.toFixed(2) }); partySend('ghost', { id: myPid, t: 3 }); }
+      feed('Poof! Run and hide again.');
+      break;
+    case 'freeze':
+      fx.ring(me, '#8fe3ff', 14, 1.0); fx.burstAt(me.clone().setY(me.y + 1), [180, 240, 255], 30, 2.4);
+      for (const sk of G.seekers) if (sk.pos.distanceTo(me) < 14) { sk.frozenT = 6; sk.setEye('frozen'); }
+      if (G.mode === 'party') partySend('freeze', { x: +me.x.toFixed(2), z: +me.z.toFixed(2) });
+      feed('Seekers near you are frozen!');
+      break;
+    case 'ghost':
+      setGhost(G.player, 8);
+      if (G.mode === 'party') partySend('ghost', { id: myPid, t: 8 });
+      feed('You are a ghost for 8 seconds: move freely!');
+      break;
+    case 'radar': G.radarT = 15; feed('Radar on: you can see every seeker.'); break;
+    case 'xray': G.xrayT = 2.2; fx.ring(me, '#5ff2ff', 15, 1.0); break;
+    case 'speed': G.speedT = 10; G.stam = 1; G.tired = false; feed('Rocket boots on!'); break;
+    case 'heart': G.hearts = (G.hearts || 0) + 1; renderHearts(true); break;
+    case 'clock':
+      G.phaseT += 20; feed('+20 seconds!');
+      if (G.mode === 'party') partySend('addtime', { n: P.round ? P.round.seed : 0, t: 20 });
+      break;
+    case 'splash': G.splashNext = true; feed('Your next shot splashes everything nearby!'); break;
+  }
+  renderPowers();
+}
+function smokeFx(p) {
+  for (let i = 0; i < 4; i++) fx.burstAt(p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.8, 0.4 + i * 0.35, (Math.random() - 0.5) * 0.8)), [215, 215, 222], 26, 2.2);
+  fx.ring(p, '#d7d7de', 3.5, 0.8); sound.play('whoosh');
+}
+function setGhost(f, t) { if (!f) return; f.ghostT = Math.max(f.ghostT || 0, t); f.setOpacity(0.28); }
+function spawnDecoy(pos, rotY, pose, hat, snap, img) {
+  const d = new Figure({ name: 'Decoy' }); d.decoy = true; d.uid = 5000 + (G.decoys.length + 1) * 17;
+  d.setHat(hat || null); if (POSES[pose]) d.setPose(pose);
+  if (snap) d.restore(snap); else if (img) d.applyImage(img);
+  d.flush(); d.eyesClosed = true;
+  d.root.position.copy(pos); d.root.rotation.y = rotY;
+  d.update(0.016, { frozen: true });
+  scene.add(d.root); G.hiders.push(d); G.decoys.push(d);
+  fx.burstAt(pos.clone().setY(pos.y + 0.8), [255, 255, 255], 14, 1.2);
+  return d;
+}
+function removeDecoy(d) {
+  if (!d || d.gone) return; d.gone = true; d.caught = true;
+  fx.burstAt(d.root.position.clone().setY(d.root.position.y + 0.7), [230, 230, 236], 30, 2);
+  sound.play('pop');
+  if (d.root.parent) d.root.parent.remove(d.root); d.dispose();
+  G.hiders = G.hiders.filter(h => h !== d); G.decoys = G.decoys.filter(h => h !== d);
+}
+function updatePowers(dt) {
+  if (G.radarT > 0) G.radarT -= dt;
+  if (G.xrayT > 0) G.xrayT -= dt;
+  if (G.speedT > 0) G.speedT -= dt;
+  if (G.frozenT > 0) { G.frozenT -= dt; }
+  $('frozenFx').classList.toggle('on', G.frozenT > 0);
+  for (const h of G.hiders) if (h.ghostT > 0) { h.ghostT -= dt; if (h.ghostT <= 0) h.setOpacity(1); }
+  for (const d of G.decoys) if (!d.gone) d.update(dt, { frozen: true });
+  renderPowers();
+}
+
+// ---------------------------------------------------------------- hearts (seekers)
+function renderHearts(pop) {
+  const el = $('hearts'); const on = myRole() === 'seek' && G.hearts != null && ['count', 'seek', 'hide'].includes(G.state) && (G.mode !== 'party' || G.role === 'seeker');
+  el.classList.toggle('on', !!on);
+  if (!on) return;
+  const n = Math.max(0, G.hearts), max = Math.max(n, G.maxHearts || 5);
+  el.innerHTML = Array.from({ length: max }, (_, i) => `<i class="${i < n ? '' : 'gone'}${pop && i === n - 1 ? ' pop' : ''}"></i>`).join('');
+}
+function loseHeart() {
+  G.hearts = Math.max(0, (G.hearts || 0) - 1); renderHearts();
+  if (navigator.vibrate) navigator.vibrate(60);
+  G.shake = Math.max(G.shake || 0, 0.3);
+  if (G.hearts > 0) { if (G.hearts === 1) feed('Careful: one heart left!'); return false; }
+  return true;   // out of hearts
+}
+
+// ---------------------------------------------------------------- sneaky seconds
+// Time a seeker is looking right at you without finding you.
+let sneakyT = 0, sneakyShow = 0;
+const _se = new THREE.Vector3(), _sc = new THREE.Vector3();
+function sneakyTick(dt, lookers) {
+  const p = G.player; if (!p || p.caught) { $('sneaky').classList.remove('on'); return; }
+  sneakyT -= dt; sneakyShow -= dt;
+  if (sneakyT <= 0) {
+    sneakyT = 0.25;
+    _sc.copy(p.root.position); _sc.y += p.height * 0.55;
+    let seen = false;
+    for (const L of lookers) {
+      _se.copy(L.eye); const dx = _sc.x - _se.x, dz = _sc.z - _se.z; const d = Math.hypot(dx, dz);
+      if (d > 14 || d < 0.8) continue;
+      if ((Math.sin(L.yaw) * dx + Math.cos(L.yaw) * dz) / d < 0.78) continue;
+      if (!G.stage.lineOfSight(_se, _sc)) continue;
+      seen = true; break;
+    }
+    if (seen) { G.stats.sneaky = (G.stats.sneaky || 0) + 0.25; sneakyShow = 1.2; }
+  }
+  const el = $('sneaky');
+  if (sneakyShow > 0 && G.stats.sneaky >= 1) { el.textContent = `Right under their nose! ${Math.floor(G.stats.sneaky)}s`; el.classList.add('on'); }
+  else el.classList.remove('on');
+}
+
 // ---------------------------------------------------------------- taunts
 let tauntCool = 0;
 const TAUNT_COOL = 7;
@@ -562,8 +785,14 @@ function setTool(t) {
   G.tool = t;
   document.querySelectorAll('.tool[data-tool]').forEach(b => b.classList.toggle('sel', b.dataset.tool === t));
 }
-function setColor(rgb, addRecent = true) {
-  G.color = rgb.map(Math.round);
+function setColor(rgb, addRecent = true, fromShade = false) {
+  const next = rgb.map(v => clamp(Math.round(v), 0, 255));
+  if (!fromShade) {
+    if (G.color && rgbToHex(G.color) !== rgbToHex(next)) G.color2 = G.color.slice();
+    G.baseColor = next.slice(); G.shade = 0; $('shade').value = 0;
+  }
+  G.color = next;
+  updateStyleBtn();
   const hex = rgbToHex(G.color);
   $('currentColor').style.setProperty('--c', hex);
   $('colorInput').value = hex;
@@ -572,6 +801,31 @@ function setColor(rgb, addRecent = true) {
   }
   renderColors();
 }
+// lighter or darker version of the picked color
+function shadeOf(rgb, k) {
+  if (!k) return rgb.slice();
+  return k > 0 ? rgb.map(c => c + (255 - c) * k * 0.1) : rgb.map(c => c * (1 + k * 0.11));
+}
+$('shade').addEventListener('input', (e) => { G.shade = +e.target.value; setColor(shadeOf(G.baseColor || G.color, G.shade), false, true); });
+const STYLE_NAMES = { solid: 'Solid', spray: 'Spray', stripes: 'Stripes', checker: 'Checker', dots: 'Dots' };
+function styles() { return ['solid', ...Object.keys(BRUSHES).filter(k => save.owned.brushes.includes(k))]; }
+function updateStyleBtn() {
+  const b = $('btnStyle'); if (!b) return;
+  const list = styles(); if (!list.includes(save.brushMode)) save.brushMode = 'solid';
+  b.style.display = list.length > 1 ? '' : 'none';
+  b.dataset.mode = save.brushMode; $('styleName').textContent = STYLE_NAMES[save.brushMode];
+  b.style.setProperty('--c1', rgbToHex(G.color || [255, 255, 255])); b.style.setProperty('--c2', rgbToHex(G.color2 || [255, 255, 255]));
+}
+bind('btnStyle', () => {
+  const list = styles(); save.brushMode = list[(list.indexOf(save.brushMode) + 1) % list.length]; persist();
+  sound.play('click'); updateStyleBtn();
+  if (save.brushMode !== 'solid') tip('style', 'Brush styles use your color and the color you had before it. Brush size changes the pattern size.', 6);
+});
+function curPattern() {
+  if (save.brushMode === 'solid' || !save.owned.brushes.includes(save.brushMode)) return null;
+  return { kind: save.brushMode, rgb2: G.color2 || [255, 255, 255], s: 0.03 + G.brush * 0.75, rx: Math.cos(cam.yaw), rz: -Math.sin(cam.yaw) };
+}
+
 function renderColors() {
   const hex = rgbToHex(G.color);
   $('currentColor').style.setProperty('--c', hex);
@@ -612,11 +866,12 @@ function hitPlayer(x, y) {
 let strokeLast = null, dabSound = 0;
 function strokeTo(point) {
   const p = G.player; const r = G.brush;
-  if (!strokeLast) { p.dab(point, r, G.color, 1); strokeLast = point.clone(); }
+  const pat = curPattern();
+  if (!strokeLast) { p.dab(point, r, G.color, 1, 0.55, pat); strokeLast = point.clone(); }
   else {
     const d = strokeLast.distanceTo(point); const step = r * 0.3; const n = Math.max(1, Math.ceil(d / step));
     if (d > r * 6) { strokeLast.copy(point); }
-    for (let i = 1; i <= n; i++) p.dab(_v.lerpVectors(strokeLast, point, i / n), r, G.color, 1);
+    for (let i = 1; i <= n; i++) p.dab(_v.lerpVectors(strokeLast, point, i / n), r, G.color, 1, 0.55, pat);
     strokeLast.copy(point);
   }
   p.flush(); markPaint();
@@ -668,7 +923,7 @@ input.on('tap', (x, y) => {
     if (G.tool === 'dropper') dropperAt(x, y);
     else if (G.tool === 'fill') {
       const hit = hitPlayer(x, y);
-      if (hit) { pushUndo(); G.player.fillGroup(hit.object.userData.part, G.color); G.player.flush(); markPaint(); sound.play('splat'); fx.burstAt(hit.point, G.color, 14); renderHiders(); }
+      if (hit) { pushUndo(); G.player.fillGroup(hit.object.userData.part, G.color, curPattern()); G.player.flush(); markPaint(); sound.play('splat'); fx.burstAt(hit.point, G.color, 14); renderHiders(); }
     }
     return;
   }
@@ -700,7 +955,8 @@ function updateRobot(dt) {
   _move.set(fwdX * -my + rX * mx, 0, fwdZ * -my + rZ * mx);
   if (!r.vel) r.vel = new THREE.Vector3();
   const acc = 1 - Math.exp(-dt * 10);
-  const rs = 4.4 * sprintFactor(dt, _move.lengthSq() > 0.01, r.pos);
+  if (G.frozenT > 0) _move.set(0, 0, 0);
+  const rs = 4.4 * (G.speedT > 0 ? 1.8 : sprintFactor(dt, _move.lengthSq() > 0.01, r.pos));
   r.vel.x += (_move.x * rs - r.vel.x) * acc; r.vel.z += (_move.z * rs - r.vel.z) * acc;
   r.pos.x += r.vel.x * dt; r.pos.z += r.vel.z * dt;
   G.stage.resolve(r.pos, 0.48 * SEEKER_SCALE, 1.8 * SEEKER_SCALE, 0.62);
@@ -720,13 +976,19 @@ function tagAt(x, y) {
   if (!hit) return;
   const cham = hit.object.userData.chameleon;
   const dist = hit.point.distanceTo(G.robot.pos.clone().setY(1));
+  if (G.splashNext && dist <= 11) {
+    G.splashNext = false; fx.ring(hit.point, '#5ff2ff', 2.2, 0.6); fx.burstAt(hit.point, [95, 242, 255], 40, 2.5);
+    const got = live.filter(b => b.root.position.distanceTo(hit.point) < 2.0);
+    if (got.length) { got.forEach(b => found(b, b.root.position.clone().setY(b.root.position.y + 0.6))); screenPop(x, y, 'ripple', '', 600); return; }
+  }
   if (cham && cham.bot) {
     if (dist > 11) { screenPop(x, y - 30, 'float', 'Get closer', 1000); return; }
     found(cham.bot, hit.point);
     screenPop(x, y, 'ripple', '', 600);
   } else {
-    G.phaseT -= 3; G.stats.misses++;
-    sound.play('miss'); screenPop(x, y, 'ripple miss', '', 600); screenPop(x, y - 30, 'float', '-3s', 1000);
+    G.stats.misses++;
+    sound.play('miss'); screenPop(x, y, 'ripple miss', '', 600); screenPop(x, y - 30, 'float', '-1 heart', 1000);
+    if (loseHeart()) { G.outOfHearts = true; announce('Out of hearts!', '', 'seek'); setTimeout(() => endRound(false), 900); return; }
     // a hider right next to a wrong tap gets nervous and runs for it
     const near = live.filter(b => b.state === 'hidden' && b.root.position.distanceTo(hit.point) < 2.8)
       .sort((a, b) => a.root.position.distanceTo(hit.point) - b.root.position.distanceTo(hit.point));
@@ -779,6 +1041,12 @@ function scan() {
 // ---------------------------------------------------------------- catching (hide mode)
 function onCatch(seeker, h) {
   if (h.caught) return;
+  if (h.decoy) {
+    fx.beam(seeker.eye, h.root.position.clone().setY(h.root.position.y + 0.5), '#ff3b5c', 0.5);
+    removeDecoy(h); seeker.bored.set(h, 99);
+    feed('A seeker grabbed your decoy! +10 coins'); G.stats.decoyHits = (G.stats.decoyHits || 0) + 1;
+    return;
+  }
   h.caught = true; h.eyesClosed = false;
   const center = h.root.position.clone().add(new THREE.Vector3(0, 0.45, 0));
   fx.beam(seeker.eye, center, '#ff3b5c', 0.7);
@@ -867,15 +1135,17 @@ function endRound(win) {
     list.push(['Closest call', Math.round(Math.min(1, S.maxSusp) * 100) + '% noticed']);
     list.push(['Time hidden', fmt(S.seekSurvived)]);
     list.push(['Bots found by seekers', `${S.botsCaught} of ${G.bots.length}`]);
+    if (S.sneaky >= 1) list.push(['Seen but not found', `${Math.floor(S.sneaky)}s (+${Math.min(30, Math.floor(S.sneaky / 2))} coins)`]);
   } else {
     const total = G.bots.length; const f = S.found; const left = Math.max(0, G.phaseT);
     if (f >= Math.ceil(total / 2)) n = 1;
     if (f === total) n = 2 + (left >= G.diff.seekTime * 0.4 ? 1 : 0);
-    $('resTitle').textContent = f === total ? 'You found them all!' : 'Time is up';
-    $('resSub').textContent = f === total ? 'Nothing gets past your eye.' : 'The rest are marked in the room. Can you see how they hid?';
+    $('resTitle').textContent = f === total ? 'You found them all!' : G.outOfHearts ? 'Out of hearts' : 'Time is up';
+    $('resSub').textContent = f === total ? 'Nothing gets past your eye.' : G.outOfHearts ? 'Every wrong shot costs a heart. The rest are marked in the room.' : 'The rest are marked in the room. Can you see how they hid?';
     list.push(['Hiders found', `${f} of ${total}`]);
     list.push(['Time left', fmt(left)]);
-    list.push(['Wrong taps', String(S.misses)]);
+    list.push(['Wrong shots', String(S.misses)]);
+    list.push(['Hearts left', String(Math.max(0, G.hearts || 0))]);
     if (f < total) for (const b of G.bots) if (!b.cham.caught) b.reveal = true;
   }
   const gained = Math.max(0, n - (save.stars[key] || 0));
@@ -884,14 +1154,14 @@ function endRound(win) {
   let coins = 10 + n * 10;
   if (G.mode === 'hide') {
     const alive = !G.player.caught;
-    coins += (alive ? 30 : 0) + Math.floor(S.seekSurvived / 4) + (S.escapes || 0) * 15 + (alive ? Math.min(10, S.taunts || 0) * 4 : 0);
+    coins += (S.decoyHits || 0) * 10 + (alive ? 30 : 0) + Math.floor(S.seekSurvived / 4) + (S.escapes || 0) * 15 + (alive ? Math.min(10, S.taunts || 0) * 4 : 0) + Math.min(30, Math.floor((S.sneaky || 0) / 2));
     if (S.taunts) list.push(['Taunts', alive ? `${S.taunts} (+${Math.min(10, S.taunts) * 4} coins)` : String(S.taunts)]);
     if (S.escapes) list.push(['Escaped a chase', `${S.escapes} (+${S.escapes * 15} coins)`]);
   } else {
     coins += S.found * 6 + (S.found === G.bots.length ? 20 : 0) + (S.runners || 0) * 10;
     if (S.runners) list.push(['Caught on the run', `${S.runners} (+${S.runners * 10} coins)`]);
   }
-  if (st.big) coins = Math.round(coins * 1.3);
+  if (st.big) coins = Math.round(coins * (st.huge ? 1.5 : 1.3));
   coins = Math.min(250, coins);
   const won = G.mode === 'hide' ? !G.player.caught : S.found === G.bots.length;
   // quests
@@ -929,6 +1199,16 @@ const myPid = Math.random().toString(36).slice(2, 10);
 const safeName = (n) => { const t = cleanName(n).slice(0, 16); return t && (isDefaultName(t) || !nameError(t)) ? t : 'Player'; };
 const myName = () => (online.me ? online.me.name : 'Player');
 function partySend(ev, d) { if (P.room) P.room.send(ev, d); }
+function netSeekers() { const out = []; if (P.round) for (const e of P.round.ents.values()) if (e.seeker) out.push(e.seeker); return out; }
+function addNetSeeker(id, x, z, r) {
+  const pr = P.peers.get(id) || {};
+  const sk = new Seeker({ name: pr.n || 'Seeker' }); sk.netId = id;
+  sk.pos.set(x, 0, z); sk.yaw = r || 0; sk.setEye(P.round && P.round.phase === 'seek' ? 'calm' : 'off'); sk.setSkin(pr.r || 'navy'); sk.hammer.visible = true;
+  scene.add(sk.root); G.netSeekers.push(sk); vision.hideList.push(sk.root);
+  if (!G.netSeeker) G.netSeeker = sk;
+  P.round.ents.set(id, { seeker: sk, x, y: 0, z, r: r || 0, m: 0 });
+  return sk;
+}
 function myProfile() { return { id: myPid, n: myName(), h: save.hat || '', r: save.robot, t0: P.joinedAt, lv: levelInfo(save.xp).lv, ir: P.round ? 1 : 0 }; }
 function roster() {
   const now = performance.now(); const list = [{ ...myProfile(), me: true }];
@@ -954,6 +1234,8 @@ async function joinRoom(code) {
   room.on('hi', onHi).on('bye', d => d && removePeer(d.id, true)).on('lobby', onLobby).on('start', onStart)
     .on('s', onState).on('paint', onPaint).on('ready', onReady).on('phase', onPhase).on('time', onTime)
     .on('tag', onTag).on('miss', onMiss).on('bolt', onBolt).on('taunt', onTaunt).on('end', onEnd)
+    .on('decoy', onDecoy).on('decoyhit', onDecoyHit).on('smoke', d => { if (P.round && d) smokeFx(new THREE.Vector3(+d.x || 0, +d.y || 0, +d.z || 0)); })
+    .on('freeze', onFreeze).on('ghost', onGhost).on('addtime', onAddTime).on('out', d => { if (P.round && d) P.round.out.add(d.id); })
     .on('_status', st => { if (st === 'lost') { lobbyMsg('Connection lost. Trying again'); feed('Connection lost. Trying again'); } });
   const ok = await room.connect();
   $('btnCreate').disabled = $('btnJoin').disabled = false;
@@ -973,7 +1255,7 @@ function leaveRoom(silent) {
   if (!silent) sound.play('leave');
 }
 function sendHi() { partySend('hi', myProfile()); }
-function sendLobby() { partySend('lobby', { from: myPid, map: P.lobbyMap, next: P.next }); }
+function sendLobby() { partySend('lobby', { from: myPid, map: P.lobbyMap, next: P.next, infect: !!P.infect }); }
 
 function onHi(d) {
   if (!d || d.id === myPid || typeof d.id !== 'string') return;
@@ -997,7 +1279,7 @@ function pruneP() { const now = performance.now(); for (const p of [...P.peers.v
 function onLobby(d) {
   if (!d) return;
   const r = roster(); if (r[0].id !== d.from) return;
-  P.lobbyMap = clamp(d.map | 0, 0, STAGES.length - 1); P.next = d.next | 0;
+  P.lobbyMap = clamp(d.map | 0, 0, STAGES.length - 1); P.next = d.next | 0; P.infect = !!d.infect;
   renderLobby();
 }
 
@@ -1011,6 +1293,7 @@ function renderLobby() {
     + (r.length < 2 ? '<li class="empty">Waiting for friends</li>' : '');
   $('lobbyMap').textContent = STAGES[P.lobbyMap].name;
   $('mapPrev').disabled = !iAmHost || P.lobbyMap <= 0; $('mapNext').disabled = !iAmHost || P.lobbyMap >= STAGES.length - 1;
+  $('infectT').classList.toggle('on', !!P.infect); $('infectT').disabled = !iAmHost;
   const busy = r.some(p => p.ir);
   $('btnStartRound').style.display = iAmHost ? '' : 'none';
   $('btnStartRound').disabled = r.length < 2 || busy;
@@ -1026,6 +1309,7 @@ function hostStartRound() {
   const hiders = r.filter(p => p.id !== sk.id).map(p => p.id);
   const msg = { from: myPid, seed: (Math.random() * 1e9) | 0, map: P.lobbyMap, seeker: sk.id, hiders, bots: Math.max(0, Math.min(3, 4 - hiders.length)), hide: def.diff.hide, seek: def.diff.seekTime };
   P.next++;
+  msg.infect = !!P.infect;
   partySend('start', msg); onStart(msg);
 }
 function onStart(d) {
@@ -1039,14 +1323,14 @@ function beginPartyRound(d) {
   for (const id of ['lobby', 'partyM', 'menu', 'results', 'pause', 'nameM', 'boardM', 'shopM', 'questM']) show(id, false);
   sound.init();
   P.watching = false;
-  P.round = { ...d, phase: 'hide', caught: new Set(), ready: new Set(), ents: new Map(), pings: [], over: false, foundHumans: 0, foundBots: 0 };
+  P.round = { ...d, phase: 'hide', caught: new Set(), ready: new Set(), ents: new Map(), pings: [], over: false, foundHumans: 0, foundBots: 0, seekers: new Set([d.seeker]), out: new Set(), myFinds: 0 };
   loadStage(clamp(d.map | 0, 0, STAGES.length - 1)); clearEntities();
   const st = G.stage; const def = st.def; const spawn = def.spawn, dock = def.dock;
   G.mode = 'party'; G.role = d.seeker === myPid ? 'seeker' : 'hider'; G.paused = false;
   G.diff = { ...def.diff, hide: d.hide }; G.rand = rng(d.seed & 0xffffff);
   G.stats = { maxSusp: 0, camoAtSeek: 0, seekSurvived: 0, misses: 0, found: 0, botsCaught: 0, taunts: 0, escapes: 0 };
   G.undo = []; G.snaps = hasUp('snap') ? 3 : 2; G.painting = false; G.tool = 'brush';
-  G.stam = 1; G.tired = false; tauntCool = 0; G.shake = 0; P.paintDirty = false; P.lastSent = '';
+  G.stam = 1; G.tired = false; tauntCool = 0; G.shake = 0; P.paintDirty = false; P.lastSent = ''; G.netSeekers = []; G.decoys = [];
   let uid = 1;
   // computer hiders fill the room: the same on every computer
   const hatKeys = Object.keys(HATS); const names = shuffle(BOT_NAMES.slice());
@@ -1080,13 +1364,8 @@ function beginPartyRound(d) {
     const r = new Seeker({ controlled: true, name: 'You' });
     r.pos.set(sn.x, 0, sn.z); r.yaw = Math.PI; r.setEye('calm'); r.setSkin(save.robot);
     scene.add(r.root); G.robot = r;
-  } else {
-    const pr = P.peers.get(d.seeker) || {};
-    const r = new Seeker({ name: pr.n || 'Seeker' }); r.netId = d.seeker;
-    r.pos.set(sn.x, 0, sn.z); r.yaw = Math.PI; r.setEye('off'); r.setSkin(pr.r || 'navy'); r.hammer.visible = true;
-    scene.add(r.root); G.netSeeker = r; vision.hideList.push(r.root);
-    P.round.ents.set(d.seeker, { seeker: r, x: sn.x, y: 0, z: sn.z, r: Math.PI, m: 0 });
-  }
+  } else addNetSeeker(d.seeker, sn.x, sn.z, Math.PI);
+  G.hearts = G.role === 'seeker' ? 5 : null; G.maxHearts = 5;
   // HUD
   show('hud'); setActions(true);
   const hider = G.role === 'hider';
@@ -1097,6 +1376,7 @@ function beginPartyRound(d) {
   $('phaseLabel').textContent = hider ? 'Hide and paint' : 'Hiders are hiding';
   G.phaseT = d.hide; $('phaseTime').textContent = fmt(d.hide);
   sound.music('hide');
+  resetPowers();
   if (hider) {
     G.state = 'intro'; G.introT = 0; G.diff.hide = d.hide;
     announce('Hide!', `${peerName(d.seeker)} is the seeker. Paint yourself to blend in!`, 'hide');
@@ -1192,10 +1472,11 @@ function updatePartySeek(dt) {
   updateRemote(dt); updateBots(dt);
   if (G.role === 'hider') {
     const p = G.player;
-    if (!p.caught) { updatePlayer(dt); G.stats.seekSurvived += dt; updateCamera(dt, playerFocus()); }
-    else { p.update(dt, {}); const s = G.netSeeker; updateCamera(dt, s ? s.pos.clone().add(new THREE.Vector3(0, 1.6, 0)) : playerFocus()); }
-    // how close is the seeker?
-    const s = G.netSeeker;
+    const sks = netSeekers();
+    if (!p.caught) { updatePlayer(dt); G.stats.seekSurvived += dt; updateCamera(dt, playerFocus()); sneakyTick(dt, sks.filter(k => !(k.frozenT > 0))); }
+    else { p.update(dt, {}); const s0 = sks[0]; updateCamera(dt, s0 ? s0.pos.clone().add(new THREE.Vector3(0, 1.6, 0)) : playerFocus()); }
+    // how close is the nearest seeker?
+    let s = null, bd = 1e9; for (const k of sks) { const dd = k.pos.distanceTo(p.root.position); if (dd < bd) { bd = dd; s = k; } }
     if (s && !p.caught) {
       const q = p.root.position; const dx = q.x - s.pos.x, dz = q.z - s.pos.z; const d = Math.hypot(dx, dz);
       const facing = (Math.sin(s.yaw) * dx + Math.cos(s.yaw) * dz) / Math.max(d, 0.01);
@@ -1212,8 +1493,10 @@ function updatePartySeek(dt) {
 function hostCheck() {
   const R = P.round; if (!R || R.over) return;
   const present = (id) => id === myPid || P.peers.has(id);
-  if (!present(R.seeker)) return hostEnd('hiders', 'The seeker left the room.');
-  const live = G.hiders.filter(h => !h.caught && !h.left);
+  const seekersHere = [...R.seekers].filter(present);
+  if (!seekersHere.length) return hostEnd('hiders', 'The seeker left the room.');
+  if (R.phase === 'seek' && seekersHere.every(id => R.out.has(id))) return hostEnd('hiders', 'The seekers ran out of hearts.');
+  const live = G.hiders.filter(h => !h.caught && !h.left && !h.decoy);
   if (!live.length) return hostEnd(R.phase === 'seek' ? 'seeker' : 'hiders', R.phase === 'seek' ? '' : 'Everyone left.');
   if (R.phase === 'hide') {
     const humans = R.hiders.filter(present);
@@ -1256,8 +1539,8 @@ function onTime(d) {
   if (!forRound(d) || d.ph !== P.round.phase) return;
   if (Math.abs(G.phaseT - d.t) > 0.6) G.phaseT = +d.t;
 }
-function onTag(d) { if (P.round && d && !P.round.over) { if (G.netSeeker) G.netSeeker.swing(); applyTag(d.who, d.by); } }
-function onMiss(d) { if (P.round && P.round.phase === 'seek') { G.phaseT -= 3; if (G.netSeeker) { G.netSeeker.swing(); sound.play('bonk'); } } }
+function onTag(d) { if (P.round && d && !P.round.over) { const e = P.round.ents.get(d.by); if (e && e.seeker) e.seeker.swing(); applyTag(d.who, d.by); } }
+function onMiss(d) { if (!P.round || !d) return; const e = P.round.ents.get(d.by); if (e && e.seeker) { e.seeker.swing(); sound.play('bonk'); } }
 function onBolt(d) {
   if (!P.round || !d || !d.spot) return; const b = G.bots[d.b | 0]; if (!b || b.cham.caught) return;
   const s = d.spot; b.bolt({ x: +s.x, y: +s.y || 0, z: +s.z, kind: s.kind, against: Array.isArray(s.against) ? s.against : null });
@@ -1272,6 +1555,24 @@ function onTaunt(d) {
   if (G.role === 'seeker') { P.round.pings.push({ pos, until: G.clock + 2.2 }); feed('A hider taunted you! Listen...'); }
 }
 function onEnd(d) { if (forRound(d)) partyEnd(d); }
+function onDecoy(d) {
+  if (!P.round || !d || typeof d.img !== 'string' || !d.img.startsWith('data:image/') || d.img.length > 400000) return;
+  const dec = spawnDecoy(new THREE.Vector3(+d.x || 0, +d.y || 0, +d.z || 0), +d.r || 0, POSE_ORDER[d.p] || 'stand', HATS[d.h] ? d.h : null, null, d.img);
+  dec.owner = d.id;
+}
+function onDecoyHit(d) {
+  if (!P.round || !d) return;
+  const dec = G.decoys.find(x => x.owner === d.id || (d.id === myPid && !x.owner)); if (dec) removeDecoy(dec);
+  if (d.id === myPid) { G.stats.decoyHits = (G.stats.decoyHits || 0) + 1; feed('The seeker hit your decoy! +10 coins'); }
+}
+function onFreeze(d) {
+  if (!P.round || !d || G.role !== 'seeker' || !G.robot) return;
+  if (Math.hypot(G.robot.pos.x - (+d.x || 0), G.robot.pos.z - (+d.z || 0)) > 14) return;
+  G.frozenT = 4; G.robot.setEye('frozen'); setTimeout(() => G.robot && G.robot.setEye('calm'), 4000);
+  announce('Frozen!', 'A hider used a Freeze ray.', 'seek'); sound.play('miss');
+}
+function onGhost(d) { if (!P.round || !d) return; const e = P.round.ents.get(d.id); if (e && e.fig) setGhost(e.fig, Math.min(10, +d.t || 3)); }
+function onAddTime(d) { if (forRound(d) && P.round.phase === 'seek') G.phaseT += Math.min(30, +d.t || 0); }
 
 function partyBeginSeek(t) {
   const R = P.round; if (!R || R.phase !== 'hide') return;
@@ -1279,7 +1580,8 @@ function partyBeginSeek(t) {
   for (const b of G.bots) if (b.state !== 'hidden' && b.state !== 'caught') b.hideNow(G);
   G.state = 'seek'; G.phaseT = t;
   show('blind', false);
-  if (G.netSeeker) G.netSeeker.setEye('calm');
+  for (const ns of netSeekers()) ns.setEye('calm');
+  renderHearts();
   if (G.role === 'hider') {
     exitPaint(true); sendPaint(true); setTimeout(() => { if (P.round === R) sendPaint(true); }, 1500);
     $('btnReady').style.display = 'none'; $('btnPaint').style.display = 'none'; $('btnTaunt').style.display = '';
@@ -1299,22 +1601,36 @@ function partyBeginSeek(t) {
 
 // the seeker taps
 function partyTag(x, y) {
-  if (G.role !== 'seeker' || !P.round || P.round.phase !== 'seek') return;
+  if (G.role !== 'seeker' || !P.round || P.round.phase !== 'seek' || G.seekerOut || G.frozenT > 0) return;
   G.robot.swing(); sound.play('bonk');
   const live = G.hiders.filter(h => !h.caught && !h.left);
   const objs = [...G.stage.pickables]; for (const h of live) objs.push(...h.meshes);
   const hit = rayFrom(x, y).intersectObjects(objs, false)[0];
   if (!hit) return;
   const f = hit.object.userData.chameleon;
-  if (f && !f.caught) {
+  const whoOf = (h) => h.netId || (h.bot ? 'b' + h.bot.idx : null);
+  if (G.splashNext && hit.point.distanceTo(G.robot.pos.clone().setY(1)) <= 11) {
+    G.splashNext = false; fx.ring(hit.point, '#5ff2ff', 2.2, 0.6); fx.burstAt(hit.point, [95, 242, 255], 40, 2.5);
+    const got = live.filter(h => !h.decoy && h.root.position.distanceTo(hit.point) < 2.0);
+    if (got.length) { for (const h of got) { const who = whoOf(h); if (who) { partySend('tag', { by: myPid, who }); applyTag(who, myPid); } } screenPop(x, y, 'ripple', '', 600); return; }
+  }
+  if (f && f.decoy && !f.gone) {
+    partySend('decoyhit', { id: f.owner }); removeDecoy(f);
+    screenPop(x, y - 30, 'float', "It's a decoy!", 1100);
+  } else if (f && !f.caught) {
     if (hit.point.distanceTo(G.robot.pos.clone().setY(1)) > 11) { screenPop(x, y - 30, 'float', 'Get closer', 1000); return; }
     const who = f.netId || (f.bot ? 'b' + f.bot.idx : null); if (!who) return;
     partySend('tag', { by: myPid, who });
     applyTag(who, myPid);
     screenPop(x, y, 'ripple', '', 600);
   } else {
-    G.phaseT -= 3; G.stats.misses++; partySend('miss', { by: myPid });
-    sound.play('miss'); screenPop(x, y, 'ripple miss', '', 600); screenPop(x, y - 30, 'float', '-3s', 1000);
+    G.stats.misses++; partySend('miss', { by: myPid });
+    sound.play('miss'); screenPop(x, y, 'ripple miss', '', 600); screenPop(x, y - 30, 'float', '-1 heart', 1000);
+    if (loseHeart()) {
+      G.seekerOut = true; P.round.out.add(myPid); partySend('out', { id: myPid });
+      announce('Out of hearts!', 'You can watch the others now.', 'seek'); $('crosshair').style.display = 'none'; renderPowers();
+      return;
+    }
     const near = G.bots.filter(b => !b.cham.caught && b.state === 'hidden' && b.root.position.distanceTo(hit.point) < 2.8);
     if (near.length && Math.random() < 0.6) {
       const b = near[0]; const spot = boltBot(b);
@@ -1329,20 +1645,48 @@ function applyTag(who, by) {
   else if (who === myPid) f = G.player;
   else { const e = R.ents.get(who); f = e && e.fig; }
   if (!f || f.caught) return;
+  if (f.decoy) return;
   R.caught.add(who); f.caught = true; f.eyesClosed = false;
   if (bot) { if (bot.running) { bot.running = false; if (G.role === 'seeker') { G.stats.runners = (G.stats.runners || 0) + 1; quests.add('runner'); } } bot.state = 'caught'; R.foundBots++; }
   else R.foundHumans++;
   const center = f.root.position.clone().add(new THREE.Vector3(0, 0.5, 0));
-  const eye = G.robot ? G.robot.eye : G.netSeeker ? G.netSeeker.eye : center;
+  const tagger = by === myPid ? G.robot : (P.round.ents.get(by) || {}).seeker;
+  const eye = tagger ? tagger.eye : center;
+  if (by === myPid) R.myFinds = (R.myFinds || 0) + 1;
   fx.beam(eye, center, '#5ff2ff', 0.5); fx.bubble(f.root); fx.confetti(center, 30);
   sound.play('found'); G.shake = Math.max(G.shake || 0, 0.35);
+  if (by === myPid) { G.stats.found++; quests.add('find'); }
   if (f === G.player) {
     exitPaint(true); G.shake = 0.6; sound.play('caught');
-    announce('Found you!', 'Now watch the seeker look for the others.', 'seek');
-    $('btnTaunt').style.display = 'none'; $('btnSprint').style.display = 'none'; $('btnJump').style.display = 'none'; $('btnPose').style.display = 'none';
-  } else feed(`${bot ? bot.name : peerName(who)} was found!`);
-  if (G.role === 'seeker') { G.stats.found++; quests.add('find'); }
+    if (R.infect) setTimeout(() => becomeSeeker(), 1200);
+    else {
+      announce('Found you!', 'Now watch the seeker look for the others.', 'seek');
+      $('btnTaunt').style.display = 'none'; $('btnSprint').style.display = 'none'; $('btnJump').style.display = 'none'; $('btnPose').style.display = 'none';
+    }
+  } else {
+    feed(`${bot ? bot.name : peerName(who)} was found!`);
+    if (R.infect && !bot) setTimeout(() => { if (P.round !== R || R.over) return; const e = R.ents.get(who); if (!e || !e.fig) return;
+      const q = e.fig.root.position; scene.remove(e.fig.root); G.hiders = G.hiders.filter(h => h !== e.fig); dropLabel('mate' + who);
+      R.ents.delete(who); R.seekers.add(who); addNetSeeker(who, q.x, q.z, e.fig.root.rotation.y).setEye('calm'); renderHiders(); }, 1200);
+  }
   renderHiders();
+}
+
+// Infection: a found hider turns into a seeker robot and helps hunt
+function becomeSeeker() {
+  const R = P.round; if (!R || R.over || G.role === 'seeker' || !G.player) return;
+  const q = G.player.root.position.clone();
+  scene.remove(G.player.root); G.hiders = G.hiders.filter(h => h !== G.player);
+  G.player.dispose(); G.player = null;
+  const r = new Seeker({ controlled: true, name: 'You' });
+  r.pos.set(q.x, 0, q.z); r.yaw = cam.yaw + Math.PI; r.setEye('calm'); r.setSkin(save.robot);
+  scene.add(r.root); G.robot = r; G.role = 'seeker'; R.seekers.add(myPid);
+  G.hearts = 3; G.maxHearts = 3; G.seekerOut = false; G.used = new Set(); G.splashNext = false;
+  for (const id of ['btnTaunt', 'btnJump', 'btnPose', 'btnPaint', 'btnReady', 'meter']) $(id).style.display = 'none';
+  $('btnSprint').style.display = ''; $('crosshair').style.display = '';
+  $('phaseLabel').textContent = 'Find the hiders';
+  announce('You are a seeker now!', isTouch ? 'Help find the others. Tap anything that looks off.' : 'Help find the others. Click anything that looks off.', 'sun');
+  P.lastSent = ''; renderHearts(); renderPowers(); renderHiders();
 }
 
 function partyEnd(d) {
@@ -1352,32 +1696,36 @@ function partyEnd(d) {
   const st = STAGES[G.stageIdx]; const S = G.stats;
   const seekerWon = d.win === 'seeker';
   const me = G.role; const alive = me === 'hider' && G.player && !G.player.caught;
+  $('sneaky').classList.remove('on'); $('hearts').classList.remove('on'); $('powers').innerHTML = ''; $('powers').dataset.k = '';
   let title, sub;
-  if (me === 'seeker') { title = seekerWon ? 'You found everyone!' : 'Some hiders got away'; sub = seekerWon ? 'Nothing gets past your eye.' : 'Next time, walk around things and look from new sides.'; }
+  const wasHider = R.hiders.includes(myPid);
+  if (me === 'seeker' && !wasHider) { title = seekerWon ? 'You found everyone!' : 'Some hiders got away'; sub = seekerWon ? 'Nothing gets past your eye.' : 'Next time, walk around things and look from new sides.'; }
+  else if (me === 'seeker') { title = seekerWon ? 'The seekers win!' : 'The hiders win!'; sub = `You were found, then you found ${R.myFinds || 0} as a seeker.`; }
   else { title = alive ? 'You stayed hidden!' : seekerWon ? 'The seeker wins' : 'The hiders win!'; sub = alive ? 'The seeker walked right past you.' : 'You were found. Better luck next round!'; }
   if (d.reason) sub = d.reason;
   $('resTitle').textContent = title; $('resSub').textContent = sub; $('resStars').innerHTML = '';
   // everyone in the round
-  const rows = [[peerName(R.seeker) + (R.seeker === myPid ? ' (you)' : ''), `Seeker, found ${R.foundHumans + R.foundBots}`]];
-  for (const id of R.hiders) rows.push([peerName(id) + (id === myPid ? ' (you)' : ''), R.caught.has(id) ? 'Found' : (id === myPid || P.peers.has(id)) ? 'Stayed hidden' : 'Left']);
+  const rows = [[peerName(R.seeker) + (R.seeker === myPid ? ' (you)' : ''), `Seeker, ${R.foundHumans + R.foundBots} found in all`]];
+  for (const id of R.hiders) rows.push([peerName(id) + (id === myPid ? ' (you)' : ''), R.caught.has(id) ? (R.infect ? 'Found, then seeker' : 'Found') : (id === myPid || P.peers.has(id)) ? 'Stayed hidden' : 'Left']);
   if (G.bots.length) rows.push(['Computer hiders', `${G.bots.filter(b => b.cham.caught).length} of ${G.bots.length} found`]);
   $('resStats').innerHTML = rows.map(([a, b]) => `<li><span>${esc(a)}</span><b>${esc(b)}</b></li>`).join('');
   // rewards
   let coins;
-  if (me === 'seeker') coins = 15 + R.foundHumans * 20 + R.foundBots * 8 + (S.runners || 0) * 10 + (seekerWon ? 30 : 0);
-  else coins = (alive ? 45 + Math.min(10, S.taunts || 0) * 4 : 12) + Math.floor(S.seekSurvived / 4);
-  if (st.big) coins = Math.round(coins * 1.3);
+  if (me === 'seeker' && !wasHider) coins = 15 + (R.myFinds || 0) * 18 + (S.runners || 0) * 10 + (seekerWon ? 30 : 0);
+  else coins = (alive ? 45 + Math.min(10, S.taunts || 0) * 4 : 12) + Math.floor(S.seekSurvived / 4) + Math.min(30, Math.floor((S.sneaky || 0) / 2)) + (R.myFinds || 0) * 15 + (S.decoyHits || 0) * 10;
+  if (S.sneaky >= 1) rows.push(['Seen but not found (you)', `${Math.floor(S.sneaky)}s`]);
+  if (st.big) coins = Math.round(coins * (st.huge ? 1.5 : 1.3));
   coins = Math.min(250, coins);
-  const won = me === 'seeker' ? seekerWon : alive;
+  const won = me === 'seeker' && !wasHider ? seekerWon : me === 'seeker' ? seekerWon : alive;
   quests.add('party'); if (st.big) quests.add('big'); quests.add('coins', coins);
   if (me === 'hider' && alive) quests.add('survive');
   if (me === 'hider' && S.camo80) quests.add('camo');
   finishRewards(coins);
-  submitRound(me === 'seeker' ? 'seek' : 'hide', won, coins, me === 'seeker' ? R.foundHumans + R.foundBots : 0)
+  submitRound(me === 'seeker' && !wasHider ? 'seek' : 'hide', won, coins, R.myFinds || 0)
     .then(rank => { if (rank && G.state === 'end') $('resRank').textContent = `${myName()}, you're #${rank} on the coins leaderboard!`; });
   $('btnAgain').style.display = 'none'; $('btnNext').style.display = 'none'; $('btnMenu').textContent = 'Back to room';
   sound.play(won ? 'win' : 'lose');
-  if (won) fx.confetti((G.player ? G.player.root.position : G.robot.pos).clone().add(new THREE.Vector3(0, 1, 0)), 70);
+  if (won && (G.player || G.robot)) fx.confetti((G.player ? G.player.root.position : G.robot.pos).clone().add(new THREE.Vector3(0, 1, 0)), 70);
   for (const b of G.bots) if (!b.cham.caught) b.reveal = true;
   setTimeout(() => { if (G.state === 'end' && G.mode === 'party') { show('results'); setActions(false); } }, 1400);
 }
@@ -1400,6 +1748,7 @@ $('codeIn').addEventListener('input', (e) => { const v = cleanCode(e.target.valu
 $('codeIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnJoin').click(); });
 bind('btnLeave', () => { leaveRoom(); show('lobby', false); sound.music('menu'); });
 bind('btnStartRound', () => { sound.play('click'); hostStartRound(); });
+bind('infectT', () => { if (!isHost()) return; P.infect = !P.infect; sound.play('click'); sendLobby(); renderLobby(); });
 bind('mapPrev', () => { if (!isHost()) return; P.lobbyMap = Math.max(0, P.lobbyMap - 1); sound.play('click'); sendLobby(); renderLobby(); });
 bind('mapNext', () => { if (!isHost()) return; P.lobbyMap = Math.min(STAGES.length - 1, P.lobbyMap + 1); sound.play('click'); sendLobby(); renderLobby(); });
 bind('btnShare', async () => {
@@ -1418,6 +1767,7 @@ G.partyDbg = { applyTag, partySend, roster, isHost, backToRoom, leaveRoom };
 function update(dt) {
   G.clock += dt;
   partyTick(dt);
+  if (['intro', 'hide', 'seek', 'count', 'caught', 'end'].includes(G.state)) updatePowers(dt);
   fx.update(dt);
   if (tipTimer > 0) { tipTimer -= dt; if (tipTimer <= 0) $('tip').classList.remove('show'); }
   if (scanCool > 0) scanCool = Math.max(0, scanCool - dt);
@@ -1512,6 +1862,7 @@ function updateSeekHide(dt) {
   }
   processVision(save.hq ? 2 : 1);
   updateCamera(dt, playerFocus());
+  sneakyTick(dt, G.seekers.filter(s => s.state !== 'dock' && s.state !== 'off' && !(s.frozenT > 0)));
   let mx = 0; for (const s of G.seekers) mx = Math.max(mx, s.susp.get(G.player) || 0);
   G.stats.maxSusp = Math.max(G.stats.maxSusp, mx);
   const label = mx > 0.66 ? 'Spotted! Freeze!' : mx > 0.3 ? 'A seeker is curious' : 'Nobody sees you';
@@ -1621,13 +1972,28 @@ function updateLabels() {
       place(label(key, 'bubble q', '!'), b.root.position.clone().add(new THREE.Vector3(0, 1.3, 0)));
     }
   }
+  if (G.radarT > 0) {
+    const ref = G.player ? G.player.root.position : null;
+    (G.mode === 'party' ? netSeekers() : G.seekers).forEach((sk, i) => {
+      const key = 'rad' + i; used.add(key);
+      place(label(key, 'tag radar', `<span>${ref ? Math.round(sk.pos.distanceTo(ref)) + 'm' : '!'}</span>`), sk.pos.clone().add(new THREE.Vector3(0, 2.0, 0)));
+    });
+  }
+  if (G.xrayT > 0 && G.robot) {
+    const list = G.mode === 'seek' ? G.bots.map(b => b.cham) : G.hiders.filter(h => h !== G.player);
+    for (const h of list) {
+      if (h.caught || h.left || h.root.position.distanceTo(G.robot.pos) > 15) continue;
+      const key = 'xr' + h.uid; used.add(key);
+      place(label(key, 'tag xray', '<span>?</span>'), h.root.position.clone().add(new THREE.Vector3(0, h.height + 0.2, 0)));
+    }
+  }
   if (G.mode === 'party' && P.round) {
     if (G.role === 'hider') {
       for (const h of G.hiders) if (h.netId && !h.left) {
         const key = 'mate' + h.netId; used.add(key);
         place(label(key, 'tag mate', `<span>${esc(peerName(h.netId))}</span>`), h.root.position.clone().add(new THREE.Vector3(0, h.height + 0.25, 0)));
       }
-      if (G.netSeeker && G.state === 'seek') { used.add('nsk'); place(label('nsk', 'tag', `<span>${esc(peerName(P.round.seeker))}</span>`), G.netSeeker.pos.clone().add(new THREE.Vector3(0, 2.0, 0))); }
+      if (G.state === 'seek') for (const [id, e] of P.round.ents) if (e.seeker) { const key = 'nsk' + id; used.add(key); place(label(key, 'tag', `<span>${esc(peerName(id))}</span>`), e.seeker.pos.clone().add(new THREE.Vector3(0, 2.0, 0))); }
     } else {
       P.round.pings.forEach((pg, i) => { const key = 'ping' + i; used.add(key); place(label(key, 'bubble x', '!'), pg.pos.clone().add(new THREE.Vector3(0, 1.3, 0))); });
     }
@@ -1735,7 +2101,7 @@ async function fillBoard() {
 }
 
 let shopTab = 'hats';
-const SHOP_TABS = [['hats', 'Hats'], ['robots', 'Robot colors'], ['power', 'Power-ups']];
+const SHOP_TABS = [['hats', 'Hats'], ['robots', 'Robots'], ['powers', 'Powers'], ['brushes', 'Brushes'], ['power', 'Upgrades']];
 function renderQuestBadge() { const n = quests.ready; const b = $('questBadge'); b.textContent = n; b.classList.toggle('on', n > 0); }
 function openQuests() { show('questM'); renderQuests(); }
 function renderQuests() {
@@ -1774,8 +2140,21 @@ function renderShop() {
       const own = save.owned.skins.includes(k), on = save.robot === k;
       html += `<div class="item${on ? ' eq' : ''}"><img src="${th.skins[k] || ''}" alt=""><b>${sk.label}</b>${own ? `<button class="${on ? 'on' : 'own'}" data-skin="${k}">${on ? 'Using' : 'Use'}</button>` : buy(sk.price, 'skin:' + k)}</div>`;
     }
+  } else if (shopTab === 'powers') {
+    note = 'Powers get used up. Tap one during a round to use it (each power once per round).';
+    for (const [k, u] of Object.entries(POWERS)) {
+      const n = save.inv[k] || 0; const p3 = Math.round(u.price * 2.5);
+      html += `<div class="item power ${u.role}"><div class="ic">${u.icon}<i class="cnt${n ? ' on' : ''}">${n}</i></div><b>${u.label}</b><em class="role">${u.role === 'hide' ? 'Hider' : 'Seeker'}</em><small>${u.desc}</small>
+        <div class="buy2"><button data-buy="pow:${k}:1" ${save.coins < u.price ? 'disabled' : ''}><span class="coin"></span>${u.price}</button><button data-buy="pow:${k}:3" ${save.coins < p3 ? 'disabled' : ''}>x3 <span class="coin"></span>${p3}</button></div></div>`;
+    }
+  } else if (shopTab === 'brushes') {
+    note = 'Brush styles paint with your color and the color you used before it. Pick a style in the paint bar.';
+    for (const [k, u] of Object.entries(BRUSHES)) {
+      const own = save.owned.brushes.includes(k);
+      html += `<div class="item"><div class="ic">${u.icon}</div><b>${u.label}</b><small>${u.desc}</small>${own ? '<button class="on" disabled>Owned</button>' : buy(u.price, 'brush:' + k)}</div>`;
+    }
   } else {
-    note = 'Power-ups last forever once you buy them.';
+    note = 'Upgrades last forever once you buy them.';
     for (const [k, u] of Object.entries(POWERUPS)) {
       html += `<div class="item"><div class="ic">${u.icon}</div><b>${u.label}</b><small>${u.desc}</small>${hasUp(k) ? '<button class="on" disabled>Owned</button>' : buy(u.price, 'up:' + k)}</div>`;
     }
@@ -1786,12 +2165,15 @@ $('shopTabs').addEventListener('click', (e) => { const b = e.target.closest('but
 $('shopGrid').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b || b.disabled) return;
   if (b.dataset.buy) {
-    const [kind, k] = b.dataset.buy.split(':');
-    const price = kind === 'hat' ? HATS[k].price : kind === 'skin' ? SKINS[k].price : POWERUPS[k].price;
+    const [kind, k, qty] = b.dataset.buy.split(':');
+    const price = kind === 'hat' ? HATS[k].price : kind === 'skin' ? SKINS[k].price : kind === 'pow' ? (qty === '3' ? Math.round(POWERS[k].price * 2.5) : POWERS[k].price)
+      : kind === 'brush' ? BRUSHES[k].price : POWERUPS[k].price;
     if (save.coins < price) return;
     save.coins -= price;
     if (kind === 'hat') { save.owned.hats.push(k); save.hat = k; }
     else if (kind === 'skin') { save.owned.skins.push(k); save.robot = k; }
+    else if (kind === 'pow') save.inv[k] = (save.inv[k] || 0) + (qty === '3' ? 3 : 1);
+    else if (kind === 'brush') { save.owned.brushes.push(k); save.brushMode = k; }
     else save.owned.up.push(k);
     persist(); sound.play('win'); applyLook(); renderShop(); return;
   }
@@ -1858,8 +2240,10 @@ function step(dt) {
   }
   if (G.debugCam) { camera.position.copy(G.debugCam.pos); camera.lookAt(G.debugCam.look); }
   renderer.shadowMap.needsUpdate = true;
-  renderer.render(scene, camera);
+  updateAtmo(dt);
+  if (post && save.hq) post.composer.render(dt); else renderer.render(scene, camera);
 }
+G.hasPost = () => !!post; G.post = () => post; G.applyQuality = applyQuality; G.save = save;
 G.step = step; G.camera = camera; G.cam = cam; G.input = input;
 G.start = (mode, idx = 0) => { loadStage(idx); startRound(mode); };
 G.showMenu = showMenu;

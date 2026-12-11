@@ -682,4 +682,374 @@ const MUSEUM = {
   },
 };
 
-export const STAGES = [...SMALL_STAGES, HOUSE, SCHOOL, MARKET, MUSEUM];
+
+// ---------------------------------------------------------------- huge maps
+const HOTEL = {
+  id: 'hotel', name: 'Grand Hotel', level: 'Hard', big: true, huge: true,
+  blurb: 'Lobby, restaurant, game room, kitchen, spa and suites',
+  swatch: ['#8e2b3b', '#d9a520', '#2d3a6b', '#f1eee9', '#2f9e57'],
+  size: [56, 40], wallH: 3.2,
+  outside: '#a6d38f', bg: '#cfe6ff',
+  light: { sky: '#fffaf0', ground: '#cdb89b', hemi: 1.55, sun: 2.0, sunPos: [16, 28, 12] },
+  floor: { tile: 2, color: '#d8c3a5', tex: () => null },
+  dock: { x: 0, z: 17.2 }, spawn: { x: 0, z: 0 },
+  diff: { bots: 9, seekers: 5, hide: 100, seek: 110, skill: 1.2, seekBots: 10, seekTime: 240, botQ: [0.6, 0.95], seekQ: [0.82, 0.98] },
+  build(s, T) {
+    const H = 3.2, t = 0.2;
+    const W = {
+      lobby: { tex: s.tex('h-lobby', () => T.wainscot('#f3e9d2', '#8e2b3b', { rail: '#d9a520' })), tile: H },
+      corr: { tex: s.tex('h-corr', () => T.wainscot('#efe2c6', '#5b1a26', { rail: '#d9a520', frac: 0.3 })), tile: H },
+      rest: { tex: s.tex('h-rest', () => T.wainscot('#2d3a6b', '#7a5232', { rail: '#d9a520' })), tile: H },
+      game: { tex: s.tex('h-game', () => T.stripes(['#2f9e57', '#2a8a4c'], { dir: 'v' })), tile: 0.6 },
+      red: { tex: s.tex('h-red', () => T.dots('#f6dede', '#e9a9a9', { n: 4, r: 0.08 })), tile: 0.8 },
+      kids: { tex: s.tex('h-kids', () => T.stripes(['#bfe3ff', '#ffffff'], { dir: 'v' })), tile: 0.7 },
+      kit: { tex: s.tex('h-kit', () => T.tiles(['#ffffff', '#f2f6f6'], '#cdd8d8', { n: 6, radius: 2, gap: 4 })), tile: 1.0 },
+      laund: { tex: s.tex('h-laund', () => T.tiles(['#d8f1ee', '#cfece8'], '#ffffff', { n: 5, radius: 2, gap: 5 })), tile: 0.8 },
+      spa: { tex: s.tex('h-spa', () => T.wainscot('#e9f5ef', '#7fc8b8')), tile: H },
+      blue: { tex: s.tex('h-blue', () => T.chevron('#dfe7f7', '#c6d3ef', { n: 4 })), tile: 1 },
+    };
+    const roomsX = [-28, -18.67, -9.33, 0, 9.33, 18.67, 28];
+    const rw = [W.red, W.kids, W.kit, W.laund, W.spa, W.blue];
+    // floors
+    s.floor(-28, -2, 28, 2, s.tex('hf-corr', () => T.carpet('#8e2b3b')), 1);
+    const rf = [
+      s.tex('hf-wood', () => T.planks(['#c99e6b', '#bf9360', '#d1a774'])), s.tex('hf-kids', () => T.carpet('#a9d6f5')),
+      s.tex('hf-kit', () => T.checker('#ffffff', '#cfd8dc')), s.tex('hf-laund', () => T.tiles(['#ffffff'], '#c8d3d8', { n: 6, radius: 1, gap: 3 })),
+      s.tex('hf-spa', () => T.tiles(['#f1eee9', '#e7e2d8'], '#c9c2b5', { n: 3, radius: 1, gap: 3 })), s.tex('hf-blue', () => T.carpet('#9fb4d8')),
+    ];
+    for (let i = 0; i < 6; i++) s.floor(roomsX[i], -20, roomsX[i + 1], -2, rf[i], i === 2 ? 1 : 1.6);
+    s.floor(-10, 2, 10, 20, s.tex('hf-marble', () => T.marble('#f1eee9', '#cbc4b8')), 3);
+    s.floor(-28, 2, -10, 20, s.tex('hf-rest', () => T.planks(['#7a5232', '#6d4a2c', '#855b38'], { seed: 4 })), 1.6);
+    s.floor(10, 2, 28, 20, s.tex('hf-game', () => T.carpet('#2d3a6b')), 1);
+    // walls
+    outerWalls(s, H, {
+      n: roomsX.slice(0, 6).map((x, i) => [i === 0 ? -28.3 : x, i === 5 ? 28.3 : roomsX[i + 1], rw[i]]),
+      s: [[-28.3, -10, W.rest], [-10, 10, W.lobby], [10, 28.3, W.game]],
+      w: [[-20, -2, W.red], [-2, 2, W.corr], [2, 20, W.rest]],
+      e: [[-20, -2, W.blue], [-2, 2, W.corr], [2, 20, W.game]],
+    });
+    for (let i = 0; i < 6; i++) s.wall(roomsX[i], -2, roomsX[i + 1], -2, { h: H, t, n: rw[i], s: W.corr, doors: [{ at: (roomsX[i] + roomsX[i + 1]) / 2 + (i % 2 ? 1.6 : -1.6), w: 1.6 }] });
+    for (let i = 1; i < 6; i++) s.wall(roomsX[i], -20, roomsX[i], -2, { h: H, t, w: rw[i - 1], e: rw[i], doors: i === 3 ? [{ at: -10.6, w: 1.6 }] : [] });
+    s.wall(-28, 2, -10, 2, { h: H, t, n: W.corr, s: W.rest, doors: [{ at: -19, w: 2.4 }] });
+    s.wall(-10, 2, 10, 2, { h: H, t, n: W.corr, s: W.lobby, doors: [{ at: -6, w: 2.6 }, { at: 6, w: 2.6 }] });
+    s.wall(10, 2, 28, 2, { h: H, t, n: W.corr, s: W.game, doors: [{ at: 19, w: 2.4 }] });
+    s.wall(-10, 2, -10, 20, { h: H, t, w: W.rest, e: W.lobby, doors: [{ at: 11, w: 3 }] });
+    s.wall(10, 2, 10, 20, { h: H, t, w: W.lobby, e: W.game, doors: [{ at: 11, w: 3 }] });
+
+    // ----- corridor
+    P.rug(s, -14, 0, 0, { w: 26, d: 1.2, tex: s.tex('h-runner', () => T.rugOrnate('#5b1a26', '#d9a520', '#8e2b3b')), tile: 1.2 });
+    P.rug(s, 14, 0, 0, { w: 26, d: 1.2, tex: s.tex('h-runner', () => T.rugOrnate('#5b1a26', '#d9a520', '#8e2b3b')), tile: 1.2 });
+    P.vending(s, -27.6, 0, 1, { color: '#e94f4f' }); P.vending(s, 27.6, 0, 3, { color: '#3e86f5' });
+    [-25, -11, 2.4, 16].forEach((x, i) => P.frameArt(s, x, -1.9, 2, { y: 1.3, w: 1.1, h: 0.75, seed: 120 + i, frame: '#d9a520' }));
+    [-23, -2.5, 23].forEach((x, i) => P.frameArt(s, x, 1.9, 0, { y: 1.3, w: 1.1, h: 0.75, seed: 130 + i, frame: '#d9a520' }));
+    [-21.6, -7.4, 11.6, 25.8].forEach(x => P.plant(s, x, 1.55, { big: 0.75, pot: '#d9a520' }));
+    P.bench(s, -13.5, 1.65, 2, { w: 1.4, color: '#5b1a26' }); P.bench(s, 9.5, 1.65, 2, { w: 1.4, color: '#5b1a26' });
+    P.luggage(s, 25.2, 1.45, 2, { seed: 3 });
+    P.trashBin(s, -0.8, 1.6, { color: '#d9a520' });
+    // ----- six rooms
+    const suite = (i, c) => {
+      const x0 = roomsX[i], x1 = roomsX[i + 1], cx = (x0 + x1) / 2;
+      // bathroom in the corner
+      s.wall(x0, -14.5, x0 + 4, -14.5, { h: H, t: 0.14, n: { tex: s.tex('h-bath', () => T.tiles(['#9fd3e6', '#a9dbec'], '#ffffff', { n: 4, radius: 2, gap: 5 })), tile: 0.7 }, s: rw[i], doors: [{ at: x0 + 2.6, w: 1.2 }] });
+      s.wall(x0 + 4, -20, x0 + 4, -14.5, { h: H, t: 0.14, w: { tex: s.tex('h-bath', () => T.tiles(['#9fd3e6', '#a9dbec'], '#ffffff', { n: 4, radius: 2, gap: 5 })), tile: 0.7 }, e: rw[i] });
+      P.bathtub(s, x0 + 1.0, -19.1, 0, { l: 1.5 });
+      P.toilet(s, x0 + 3.55, -17.6, 3); P.bathSink(s, x0 + 0.32, -16.2, 1); P.towels(s, x0 + 3.86, -19.2, 3);
+      // bedroom
+      P.bed(s, cx + 1.8, -18.9, 0, { w: 1.7, l: 2.0, frame: c.frame, blanket: s.tex('h-blanket' + i, () => T.stripes([c.a, '#ffffff'], { dir: 'h' })) });
+      P.nightstand(s, cx + 0.55, -19.55, 0, { color: c.frame }); P.nightstand(s, cx + 3.05, -19.55, 0, { color: c.frame });
+      P.windowW(s, cx + 1.8, -20, 0, { w: 1.4, y: 1.3, h: 0.9, curtain: c.a });
+      P.wardrobe(s, x1 - 0.36, -12.5, 3, { w: 1.4, color: c.frame });
+      P.desk(s, x1 - 0.38, -8.2, 3, { w: 1.2 }); P.chair(s, x1 - 1.1, -8.2, 1, { color: c.frame, seat: c.a });
+      P.rug(s, cx - 0.6, -9.5, 0, { w: 3.2, d: 2.4, tex: s.tex('h-rug' + i, () => T.chevron('#ffffff', c.a, { n: 4 })), tile: 1.4 });
+      P.armchair(s, cx - 1.6, -8.4, 2, { color: c.a }); P.coffeeTable(s, cx - 1.6, -9.9, 0, { w: 0.8, d: 0.5 });
+      P.dresser(s, x0 + 0.28, -9.5, 1, { w: 1.2, color: c.frame }); P.tv(s, x0 + 0.08, -9.5, 1, { w: 1.1 });
+      P.luggage(s, x1 - 0.9, -3.4, 2, { seed: i + 5 });
+      P.plant(s, x0 + 0.5, -2.6, { big: 0.85 });
+      P.frameArt(s, cx + 1.8, -14.42, 0, { y: 1.5, w: 1.2, h: 0.6, seed: 140 + i });
+    };
+    suite(0, { a: '#e94f4f', frame: '#ffffff' });
+    suite(5, { a: '#3e86f5', frame: '#7a5232' });
+    // kids suite
+    {
+      const x0 = roomsX[1], x1 = roomsX[2], cx = (x0 + x1) / 2;
+      P.bunk(s, x0 + 0.6, -18.9, 0, { color: '#e94f4f' }); P.bunk(s, x0 + 1.8, -18.9, 0, { color: '#45c48b' });
+      P.bunk(s, x1 - 0.6, -18.9, 0, { color: '#3e86f5' });
+      P.tent(s, cx, -10, 0, { color: '#ffc93c' }); P.ballBin(s, x0 + 0.8, -6, { seed: 3 });
+      P.blocks(s, cx + 2, -14, { n: 5, seed: 4 }); P.blocks(s, cx - 2.5, -7, { n: 4, seed: 5 });
+      P.toyChest(s, x1 - 0.42, -13, 3, { color: '#9a6cf0' }); P.beanbag(s, x1 - 1, -6.5, { color: '#ff7fb0' }); P.beanbag(s, x0 + 1, -12.5, { color: '#ffc93c' });
+      P.rug(s, cx, -11, 0, { w: 5, d: 4, tex: s.tex('h-kidsrug', () => T.confetti('#ffffff', ['#e94f4f', '#ffc93c', '#3e86f5', '#45c48b'])), tile: 1.4 });
+      P.bookshelf(s, x0 + 0.22, -9, 1, { w: 1.6, h: 1.2, color: '#ffffff' });
+      P.windowW(s, cx + 1.5, -20, 0, { w: 1.2, y: 1.2, curtain: '#ffc93c' });
+      P.rocket(s, x1 - 0.9, -16, { h: 2.2 }); s.circle(x1 - 0.9, -16, 0.35, 0, 2.2);
+    }
+    // hotel kitchen
+    {
+      const x0 = roomsX[2], x1 = roomsX[3], cx = (x0 + x1) / 2;
+      P.kitchenRun(s, cx, -19.75, 0, { len: 8, color: '#d9dde2', sink: -2.5, stove: 1.5 });
+      P.fridge(s, x0 + 0.36, -16, 1, { color: '#c9d1d6' }); P.fridge(s, x0 + 0.36, -15.1, 1, { color: '#c9d1d6' });
+      P.island(s, cx, -15.2, 0, { w: 3, color: '#9aa3ad', stools: null }); P.island(s, cx, -11, 0, { w: 3, color: '#9aa3ad', stools: null });
+      P.storeShelf(s, x1 - 0.5, -8, 1, { len: 3.4, seed: 40, color: '#c9d1d6' });
+      P.boxStack(s, x0 + 0.6, -6, { n: 3, seed: 6 }); P.boxStack(s, x0 + 1.3, -5.6, { n: 2, seed: 7 });
+      P.pallet(s, cx - 1, -4.2, 0, { seed: 8, rows: 2 }); P.trashBin(s, x1 - 0.5, -3, { color: '#9aa3ad' });
+      P.cart(s, cx + 2, -6, 0);
+    }
+    // laundry
+    {
+      const x0 = roomsX[3], x1 = roomsX[4], cx = (x0 + x1) / 2;
+      for (let k = 0; k < 8; k++) P.washer(s, x0 + 0.36, -19.3 + k * 0.78, 1);
+      P.storeShelf(s, cx + 1.5, -17.5, 0, { len: 3.5, seed: 41, color: '#ffffff' });
+      P.storeShelf(s, cx + 1.5, -12.5, 0, { len: 3.5, seed: 42, color: '#ffffff' });
+      P.towels(s, x1 - 0.16, -9, 3, { colors: ['#ffffff', '#cfe6ff', '#ffffff'] }); P.towels(s, x1 - 0.16, -7.5, 3);
+      P.luggage(s, cx - 1, -7, 0, { seed: 9 }); P.luggage(s, cx + 1.5, -4, 1, { seed: 10 });
+      P.basket(s, cx - 1.5, -10.5, { fill: '#ffffff' }); P.basket(s, cx - 0.8, -10.2, { fill: '#9be2ff' }); P.basket(s, x0 + 1.6, -4, { fill: '#ffb3c7' });
+      P.boxStack(s, x1 - 0.6, -3.2, { n: 3, seed: 11 });
+    }
+    // spa
+    {
+      const x0 = roomsX[4], x1 = roomsX[5], cx = (x0 + x1) / 2;
+      P.hotTub(s, cx - 1.6, -16.5, { r: 1.3 }); P.hotTub(s, cx + 2, -16.5, { r: 1.1 });
+      P.bed(s, cx - 2, -9.5, 1, { w: 0.8, l: 1.9, frame: '#ffffff', head: false, sheet: '#7fc8b8' });
+      P.bed(s, cx + 1.5, -9.5, 1, { w: 0.8, l: 1.9, frame: '#ffffff', head: false, sheet: '#7fc8b8' });
+      P.bench(s, x0 + 0.4, -12, 1, { w: 1.6, color: '#ffffff' }); P.bench(s, x1 - 0.4, -12, 3, { w: 1.6, color: '#ffffff' });
+      P.towels(s, x1 - 0.16, -19, 3, { colors: ['#ffffff', '#7fc8b8', '#ffffff'] });
+      for (const [px, pz] of [[x0 + 0.6, -19.4], [x1 - 0.6, -6], [x0 + 0.6, -3], [cx, -19.4]]) P.plant(s, px, pz, { big: 1.1, pot: '#ffffff' });
+      P.rug(s, cx, -6, 0, { w: 4, d: 2, color: '#bfe8de' });
+      P.windowW(s, cx + 3, -20, 0, { w: 1.2, y: 1.3, curtain: null });
+    }
+    // ----- lobby
+    P.receptionDesk(s, 0, 3.6, 0, { len: 6 });
+    s.box({ x: 0, z: 2.25, y: 1.6, w: 4, h: 0.6, d: 0.06, color: '#8e2b3b', collide: false });
+    for (const x of [-6.5, 6.5]) for (const z of [8, 14.5]) P.pillar(s, x, z, { h: H, color: '#f3e9d2' });
+    P.fountain(s, 0, 11, { r: 1.7 });
+    for (const sx of [-1, 1]) {
+      const lx = sx * 3.6;
+      P.rug(s, lx * 1.05, 11, 0, { w: 2.6, d: 3.4, tex: s.tex('h-lounge', () => T.rugOrnate('#2d3a6b', '#d9a520', '#8e2b3b')), tile: 0 });
+      P.sofa(s, lx + sx * 1.6, 11, sx > 0 ? 3 : 1, { w: 2.0, color: '#8e2b3b' });
+      P.coffeeTable(s, lx, 11, 1, { w: 1.0, d: 0.55 });
+      P.armchair(s, lx, 13.2, 2, { color: '#d9a520' });
+      P.chandelier(s, lx, 11, { y: 2.55, r: 0.6 });
+    }
+    P.luggage(s, 8.3, 4.2, 0, { seed: 1 }); P.luggage(s, 9.0, 5.6, 3, { seed: 2 });
+    P.piano(s, -8.4, 18.9, 2);
+    P.bench(s, -3.2, 19.2, 2, { w: 1.6, color: '#7a5232' }); P.bench(s, 3.2, 19.2, 2, { w: 1.6, color: '#7a5232' });
+    for (const [px, pz] of [[-9.3, 2.7], [9.3, 8], [-9.3, 14.5], [9.3, 19.3], [-5.2, 19.3], [5.2, 19.3]]) P.plant(s, px, pz, { big: 1.1, pot: '#d9a520' });
+    P.windowW(s, -7.4, 20, 2, { w: 1.6, y: 1.0, h: 1.4, curtain: '#8e2b3b' }); P.windowW(s, 7.4, 20, 2, { w: 1.6, y: 1.0, h: 1.4, curtain: '#8e2b3b' });
+    s.box({ x: 0, z: 19.92, w: 3.2, h: 2.4, d: 0.06, tex: s.tex('sky', () => T.skyWindow()), tile: 0, collide: false, cast: false });
+    P.sign(s, 0, 19.75, 2, { w: 3.6, y: 2.55, color: '#d9a520' });
+    // ----- restaurant
+    const cc = ['#e94f4f', '#2d3a6b', '#d9a520'];
+    let k = 0;
+    for (const x of [-24.5, -20, -15.5]) for (const z of [7, 11.2, 15.4]) P.diningSet(s, x, z, (k % 2), { w: 1.5, d: 0.85, chairColor: cc[k++ % 3], color: '#7a5232' });
+    P.kitchenRun(s, -27.72, 11, 1, { len: 7, color: '#7a5232', upper: false });
+    for (let z = 8; z <= 14; z += 1.5) P.stool(s, -26.7, z, { color: '#d9a520' });
+    P.bookshelf(s, -27.78, 17.5, 1, { w: 1.8, h: 1.9, color: '#5b3a22', booksTex: s.tex('wine', () => T.books(['#5b1a26', '#2f5d46', '#7a1d2e', '#1d1a33'], { seed: 3 })) });
+    P.bookshelf(s, -27.78, 4.5, 1, { w: 1.8, h: 1.9, color: '#5b3a22', booksTex: s.tex('wine', () => T.books(['#5b1a26', '#2f5d46', '#7a1d2e', '#1d1a33'], { seed: 3 })) });
+    for (const [px, pz] of [[-11, 2.7], [-11, 19.3], [-27.4, 19.4], [-18, 19.4]]) P.plant(s, px, pz, { big: 1, pot: '#2d3a6b' });
+    P.windowW(s, -23, 20, 2, { w: 1.8, y: 1.0, h: 1.3, curtain: '#2d3a6b' }); P.windowW(s, -14, 20, 2, { w: 1.8, y: 1.0, h: 1.3, curtain: '#2d3a6b' });
+    for (const x of [-20, -15.5]) P.chandelier(s, x, 11.2, { y: 2.6, r: 0.5 });
+    // ----- game room
+    P.poolTable(s, 14.5, 6.8, 0); P.poolTable(s, 14.5, 12, 0);
+    for (let z = 4.5; z <= 16.5; z += 1.5) P.arcade(s, 27.62, z, 3, { color: ['#9a6cf0', '#e94f4f', '#3e86f5', '#45c48b', '#ffc93c'][Math.round(z) % 5] });
+    P.pingPong(s, 21.5, 9.5, 1);
+    P.sofa(s, 14, 19.25, 2, { w: 2.2, color: '#ffc93c' }); P.sofa(s, 18.5, 19.25, 2, { w: 2.2, color: '#ffc93c' });
+    P.coffeeTable(s, 16.2, 17.6, 0, { w: 1.6, d: 0.6 });
+    P.tvWall(s, 23.8, 19.6, 2, { n: 2 });
+    P.bookshelf(s, 10.24, 16, 1, { w: 1.6, h: 1.4 });
+    for (let x = 12; x <= 17; x += 1.2) P.stool(s, x, 3.1, { color: '#e94f4f' });
+    s.box({ x: 14.5, z: 2.45, w: 6, h: 1.0, d: 0.5, color: '#7a5232', hideTop: true });
+    P.frameArt(s, 21.5, 2.12, 0, { y: 1.4, w: 0.7, h: 0.7, seed: 150, palette: ['#ffffff', '#e94f4f', '#1d1a33', '#2f9e57'] });
+    P.beanbag(s, 21, 16, { color: '#e94f4f' }); P.beanbag(s, 22.5, 14.5, { color: '#3e86f5' });
+    P.plant(s, 10.7, 19.3, { big: 1 }); P.plant(s, 27.4, 19.3, { big: 1 });
+    P.clutter(s, 75, P.CLUTTER.home, 21);
+  },
+};
+
+const MALL = {
+  id: 'mall', name: 'Shopping Mall', level: 'Hard', big: true, huge: true,
+  blurb: 'Nine shops, a food court, a cinema and a garden centre',
+  swatch: ['#ff7fb0', '#3e86f5', '#ffc93c', '#45c48b', '#9a6cf0'],
+  size: [64, 48], wallH: 4.4,
+  outside: '#a8cf8f', bg: '#d4ecff',
+  light: { sky: '#ffffff', ground: '#d6d0c4', hemi: 1.6, sun: 2.0, sunPos: [-18, 30, 14] },
+  floor: { tile: 2, color: '#e9e4da', tex: () => null },
+  dock: { x: 0, z: 7.5 }, spawn: { x: 0, z: -7 },
+  diff: { bots: 10, seekers: 6, hide: 110, seek: 120, skill: 1.25, seekBots: 12, seekTime: 270, botQ: [0.62, 0.96], seekQ: [0.84, 0.98] },
+  build(s, T) {
+    const H = 4.4, t = 0.24;
+    const wall = (top, bottom, rail = '#ffffff') => ({ tex: s.tex('m-' + top + bottom, () => T.wainscot(top, bottom, { rail })), tile: H });
+    const W = {
+      hall: wall('#f7f4ee', '#d8d2c6'),
+      toy: { tex: s.tex('m-toy', () => T.stripes(['#ffd1dc', '#fff6c9', '#c9f2e8', '#d7ccf2'], { dir: 'v' })), tile: 1.2 },
+      cloth: wall('#f4ecf7', '#c9b6d9'),
+      book: wall('#f1e6d0', '#7a5232', '#d9a520'),
+      sport: { tex: s.tex('m-sport', () => T.stripes(['#3e86f5', '#ffffff', '#e94f4f', '#ffffff'], { dir: 'h' })), tile: 1.6 },
+      pet: { tex: s.tex('m-pet', () => T.dots('#e3f6ff', '#bde6f7', { n: 4, r: 0.14 })), tile: 0.9 },
+      arc: { tex: s.tex('m-arc', () => T.dots('#1d1a33', ['#ff7fb0', '#9be2ff', '#ffe14d'], { n: 6, r: 0.05 })), tile: 1 },
+      furn: wall('#eef0e8', '#9aa78f'),
+      food: { tex: s.tex('m-food', () => T.tiles(['#fff4d6', '#ffe9b0'], '#ffffff', { n: 4, radius: 3, gap: 5 })), tile: 1.0 },
+      elec: { tex: s.tex('m-elec', () => T.solid('#dfe5ea', 64, 4)), tile: 2 },
+      cine: wall('#3a1d3d', '#1d1a33', '#d9a520'),
+      garden: { tex: s.tex('m-garden', () => T.stripes(['#d9f2c9', '#c9ebb4'], { dir: 'v' })), tile: 0.8 },
+    };
+    // floors
+    s.floor(-16, -10, 16, 10, s.tex('mf-hall', () => T.marble('#f4f1ea', '#d6cfc2')), 3);
+    const nx = [-32, -19.2, -6.4, 6.4, 19.2, 32];
+    const nTex = [W.toy, W.cloth, W.book, W.sport, W.pet];
+    const nFloor = [
+      s.tex('mf-toy', () => T.checker('#ffffff', '#ffd1dc')), s.tex('mf-cloth', () => T.planks(['#e8d9c4', '#e0cfb6', '#efe1ce'])),
+      s.tex('mf-book', () => T.carpet('#8e2b3b')), s.tex('mf-sport', () => T.speckle('#cfd8e0', ['#b6c2cc', '#e4eaef'])),
+      s.tex('mf-pet', () => T.tiles(['#ffffff'], '#c8e6ef', { n: 6, radius: 1, gap: 3 })),
+    ];
+    for (let i = 0; i < 5; i++) s.floor(nx[i], -24, nx[i + 1], -10, nFloor[i], 1.6);
+    s.floor(-32, 10, -19.2, 24, s.tex('mf-arc', () => T.confetti('#2d2547', ['#ff7fb0', '#9be2ff', '#ffe14d', '#45c48b'])), 1.6);
+    s.floor(-19.2, 10, -6.4, 24, s.tex('mf-furn', () => T.planks(['#c99e6b', '#bf9360', '#d1a774'])), 1.6);
+    s.floor(-6.4, 10, 19.2, 24, s.tex('mf-food', () => T.checker('#ffffff', '#ffe27a')), 1.4);
+    s.floor(19.2, 10, 32, 24, s.tex('mf-elec', () => T.speckle('#e4e8ec', ['#cfd5db', '#f1f3f5'])), 2);
+    s.floor(-32, -10, -16, 10, s.tex('mf-cine', () => T.carpet('#3a1d3d')), 1);
+    s.floor(16, -10, 32, 10, s.tex('mf-garden', () => T.speckle('#c9b79a', ['#b39d7c', '#d8c8ad'])), 2);
+    // walls
+    outerWalls(s, H, {
+      n: nx.slice(0, 5).map((x, i) => [i === 0 ? -32.3 : x, i === 4 ? 32.3 : nx[i + 1], nTex[i]]),
+      s: [[-32.3, -19.2, W.arc], [-19.2, -6.4, W.furn], [-6.4, 19.2, W.food], [19.2, 32.3, W.elec]],
+      w: [[-24, -10, W.toy], [-10, 10, W.cine], [10, 24, W.arc]],
+      e: [[-24, -10, W.pet], [-10, 10, W.garden], [10, 24, W.elec]],
+    });
+    // shop fronts with wide doorways
+    for (let i = 0; i < 5; i++) s.wall(nx[i], -10, nx[i + 1], -10, { h: H, t, n: nTex[i], s: W.hall, doors: [{ at: (nx[i] + nx[i + 1]) / 2, w: 4.4, h: 3.0 }] });
+    for (let i = 1; i < 5; i++) s.wall(nx[i], -24, nx[i], -10, { h: H, t, w: nTex[i - 1], e: nTex[i] });
+    const sx = [-32, -19.2, -6.4, 19.2, 32]; const sTex = [W.arc, W.furn, W.food, W.elec];
+    for (let i = 0; i < 4; i++) {
+      if (i === 2) continue;   // the food court is open to the hall
+      s.wall(sx[i], 10, sx[i + 1], 10, { h: H, t, n: W.hall, s: sTex[i], doors: [{ at: (sx[i] + sx[i + 1]) / 2, w: 4.4, h: 3.0 }] });
+    }
+    s.wall(-6.4, 10, 19.2, 10, { h: H, t, n: W.hall, s: W.food, doors: [{ at: -1, w: 5.5, h: 3.0 }, { at: 12.5, w: 5.5, h: 3.0 }] });
+    for (const x of [-19.2, -6.4, 19.2]) s.wall(x, 10, x, 24, { h: H, t, w: x === -19.2 ? W.arc : x === -6.4 ? W.furn : W.food, e: x === -19.2 ? W.furn : x === -6.4 ? W.food : W.elec });
+    s.wall(-16, -10, -16, 10, { h: H, t, w: W.cine, e: W.hall, doors: [{ at: -4, w: 3, h: 3 }, { at: 4.5, w: 3, h: 3 }] });
+    s.wall(16, -10, 16, 10, { h: H, t, w: W.hall, e: W.garden, doors: [{ at: 0, w: 6, h: 3.2 }] });
+
+    // ----- the big hall
+    P.fountain(s, 0, 0, { r: 2.6 });
+    for (const [bx, bz, r] of [[-4.6, 0, 1], [4.6, 0, 3], [0, -4.4, 0], [0, 4.4, 2]]) P.bench(s, bx, bz, r, { w: 1.8, color: '#7a5232' });
+    P.kiosk(s, -10, -5.5, 0, { color: '#ff7fb0' }); P.kiosk(s, 10, 5.5, 2, { color: '#3e86f5' }); P.kiosk(s, 10, -5.5, 0, { color: '#45c48b' }); P.kiosk(s, -10, 5.5, 2, { color: '#ffc93c' });
+    for (const [px, pz] of [[-15.3, -9.3], [15.3, -9.3], [-15.3, 9.3], [15.3, 9.3], [-6, -3], [6, 3], [-6, 3], [6, -3]]) P.plant(s, px, pz, { big: 1.2, pot: '#ffffff' });
+    for (const x of [-12.8, 12.8]) for (const z of [-2.4, 2.4]) P.pillar(s, x, z, { h: H, r: 0.4, color: '#f7f4ee' });
+    s.box({ x: -4.6, z: -9.7, w: 2.2, h: 2.0, d: 0.12, tex: s.tex('m-map', () => T.art(['#ffffff', '#3e86f5', '#ffc93c', '#45c48b', '#ff7fb0'], { seed: 3 })), tile: 0, collide: false });
+    P.mannequin(s, 3.5, -8.8, 0, { pose: 1 }); P.mannequin(s, 4.3, -8.8, 0);
+    P.vending(s, 15.6, -7.5, 3, { color: '#e94f4f' }); P.vending(s, -15.6, 7.5, 1, { color: '#3e86f5' });
+    for (const x of [-13, 13]) P.trashBin(s, x, 9.6, { color: '#9aa3ad' });
+    // shop signs
+    const signC = ['#ff7fb0', '#9a6cf0', '#7a5232', '#3e86f5', '#23b5a5'];
+    for (let i = 0; i < 5; i++) P.sign(s, (nx[i] + nx[i + 1]) / 2, -9.86, 0, { w: 5, color: signC[i], y: 3.4 });
+    // ----- toy store
+    {
+      const x0 = nx[0], x1 = nx[1];
+      for (const z of [-20, -16.5, -13]) P.storeShelf(s, x0 + 6.4, z, 0, { len: 5, seed: 60 + Math.round(z), color: '#ffd1dc' });
+      P.tent(s, x0 + 1.8, -21.5, 0, { color: '#45c48b' }); P.ballBin(s, x1 - 1.2, -22.8, { seed: 7 }); P.ballBin(s, x1 - 1.2, -20.5, { seed: 8 });
+      P.blocks(s, x0 + 1.5, -12, { n: 6, seed: 3, size: 0.4 }); P.rocket(s, x1 - 1.2, -12.5, { h: 2.6 }); s.circle(x1 - 1.2, -12.5, 0.4, 0, 2.6);
+      P.toyChest(s, x0 + 0.42, -16.5, 1, { color: '#ffc93c' }); P.beanbag(s, x0 + 1.4, -18.5, { color: '#9a6cf0' });
+      P.checkout(s, x1 - 2.4, -11.2, 0, { color: '#ff7fb0' });
+    }
+    // ----- clothes shop
+    {
+      const x0 = nx[1], x1 = nx[2], cx = (x0 + x1) / 2;
+      for (const [rx, rz, r] of [[cx - 3, -20, 0], [cx + 2.5, -20, 0], [cx - 3, -16.5, 0], [cx + 2.5, -16.5, 0], [cx - 3, -13.2, 0], [cx + 2.5, -13.2, 0]]) P.rack(s, rx, rz, r, { len: 2.2, seed: Math.round(rx * rz), colors: ['#9a6cf0', '#ff7fb0', '#ffffff', '#2d3a6b', '#ffc93c'] });
+      for (const [mx, mz, r, p] of [[x0 + 0.8, -22.5, 0, 0], [x0 + 0.8, -18, 1, 1], [x0 + 0.8, -14, 1, 0], [x1 - 0.8, -22.5, 0, 1], [x1 - 0.8, -17, 3, 0]]) P.mannequin(s, mx, mz, r, { pose: p });
+      for (const fx of [x1 - 1.1, x1 - 2.6]) { s.box({ x: fx, z: -12.4, w: 0.08, h: 2.1, d: 1.6, color: '#c9b6d9' }); s.box({ x: fx - 0.7, z: -11.66, w: 1.36, h: 1.9, d: 0.06, color: '#9a6cf0', collide: false }); }
+      s.box({ x: x1 - 1.85, z: -13.2, w: 1.5, h: 2.1, d: 0.08, color: '#c9b6d9' });
+      P.checkout(s, x0 + 2, -11.3, 0, { color: '#9a6cf0' });
+      s.box({ x: cx, z: -23.94, y: 0.3, w: 1.6, h: 1.8, d: 0.04, color: '#e6f4fb', collide: false, cast: false });
+    }
+    // ----- book shop
+    {
+      const x0 = nx[2], x1 = nx[3], cx = (x0 + x1) / 2;
+      for (const x of [x0 + 1.2, x0 + 3.2, x0 + 5.2, x0 + 7.2, x0 + 9.2, x0 + 11.2]) P.bookshelf(s, x, -23.78, 0, { w: 1.9, h: 2.2 });
+      for (const z of [-19, -15.5]) { P.bookshelf(s, cx - 2.5, z, 0, { w: 3, h: 1.4 }); P.bookshelf(s, cx - 2.5, z - 0.42, 2, { w: 3, h: 1.4 }); }
+      P.armchair(s, cx + 3.4, -17, 3, { color: '#2f9e57' }); P.armchair(s, cx + 3.4, -14.6, 3, { color: '#8e2b3b' }); P.sideTable(s, cx + 3.6, -15.8);
+      P.rug(s, cx + 2.6, -15.8, 0, { w: 2.6, d: 3.6, tex: s.tex('m-bookrug', () => T.rugOrnate('#2d3a6b', '#d9a520', '#8e2b3b')), tile: 0 });
+      P.globe(s, cx + 4.8, -21.5); P.checkout(s, cx, -11.3, 0, { color: '#7a5232' });
+      P.floorLamp(s, cx + 4.8, -13.2);
+    }
+    // ----- sports shop
+    {
+      const x0 = nx[3], x1 = nx[4], cx = (x0 + x1) / 2;
+      for (const [bx, bz] of [[cx - 3.5, -21], [cx - 1.5, -21], [cx + 0.5, -21]]) P.ballBin(s, bx, bz, { seed: Math.round(bx), colors: ['#ff8a2b', '#ffffff', '#1d1a33', '#ffc93c'] });
+      P.rack(s, cx + 3.5, -19, 1, { len: 2.4, seed: 3, colors: ['#3e86f5', '#e94f4f', '#ffffff'] }); P.rack(s, cx + 3.5, -15, 1, { len: 2.4, seed: 4, colors: ['#45c48b', '#ffc93c', '#1d1a33'] });
+      P.lockers(s, x0 + 0.25, -17, 1, { n: 7, color: '#3e86f5' }); P.trophyCase(s, x1 - 0.3, -22, 3, { w: 1.6 });
+      for (const wx of [cx - 2.5, cx]) { s.torus({ x: wx - 0.45, z: -14.5, R: 0.32, r: 0.04, color: '#1d1a33', flat: false }); s.torus({ x: wx + 0.45, z: -14.5, R: 0.32, r: 0.04, color: '#1d1a33', flat: false }); s.box({ x: wx, z: -14.5, y: 0.35, w: 0.95, h: 0.06, d: 0.06, color: '#e94f4f', collide: false }); s.collider(wx - 0.8, 0, -14.6, wx + 0.8, 0.8, -14.4); }
+      P.bench(s, cx - 1, -12.2, 0, { w: 1.8, color: '#3e86f5' }); P.checkout(s, x1 - 2.2, -11.3, 0, { color: '#e94f4f' });
+    }
+    // ----- pet shop
+    {
+      const x0 = nx[4], x1 = nx[5], cx = (x0 + x1) / 2;
+      for (const z of [-22, -19.5, -17, -14.5]) P.fishTank(s, x1 - 0.3, z, 3, { w: 2.0, seed: Math.round(-z) });
+      for (const x of [cx - 3, cx - 0.5]) P.fishTank(s, x, -23.7, 0, { w: 2.0, seed: Math.round(x) });
+      for (const [bx, bz, c] of [[x0 + 1.2, -20, '#e94f4f'], [x0 + 1.2, -17.5, '#3e86f5'], [x0 + 1.2, -15, '#ffc93c']]) { P.beanbag(s, bx, bz, { color: c }); }
+      P.storeShelf(s, cx - 0.5, -15.5, 0, { len: 4, seed: 70, color: '#ffffff' });
+      P.plant(s, x0 + 0.6, -11, { big: 1 }); P.checkout(s, cx, -11.3, 0, { color: '#23b5a5' });
+    }
+    // ----- arcade
+    {
+      const x0 = sx[0], x1 = sx[1], cx = (x0 + x1) / 2;
+      for (let z = 12; z <= 22.5; z += 1.5) P.arcade(s, x0 + 0.4, z, 1, { color: ['#9a6cf0', '#e94f4f', '#3e86f5', '#45c48b', '#ffc93c'][Math.round(z * 2) % 5] });
+      for (const x of [cx - 1, cx + 1]) for (const z of [15, 19.5]) P.arcade(s, x, z, x < cx ? 1 : 3, { color: '#ff7fb0' });
+      P.trophyCase(s, x1 - 0.3, 20, 3, { w: 2.2 }); P.poolTable(s, cx + 1, 22.4, 0, { felt: '#9a6cf0' });
+      P.beanbag(s, x1 - 1.5, 12.2, { color: '#9be2ff' });
+      P.sign(s, cx, 9.86, 2, { w: 5, color: '#ff7fb0', y: 3.4 });
+    }
+    // ----- furniture store
+    {
+      const x0 = sx[1], x1 = sx[2], cx = (x0 + x1) / 2;
+      P.sofa(s, cx - 2.5, 13.5, 0, { w: 2.2, color: '#9aa78f' }); P.coffeeTable(s, cx - 2.5, 14.9, 0);
+      P.sofa(s, cx + 2.8, 13.5, 0, { w: 2.0, color: '#e07a5f' }); P.armchair(s, cx + 4.6, 15.2, 3, { color: '#ffc93c' });
+      P.bed(s, cx - 3, 22.9, 2, { w: 1.6, l: 2.0, frame: '#ffffff', blanket: s.tex('m-blanket', () => T.chevron('#ffffff', '#9aa78f', { n: 4 })) });
+      P.bed(s, cx + 2.5, 22.9, 2, { w: 1.4, l: 1.95, frame: '#7a5232', blanket: s.tex('m-blanket2', () => T.dots('#ff9ec4', '#ffffff', { n: 4, r: 0.12 })) });
+      P.wardrobe(s, x0 + 0.3, 19, 1, { w: 1.5 }); P.dresser(s, x1 - 0.25, 19.5, 3, { w: 1.2 }); P.desk(s, x0 + 0.3, 14, 1, { w: 1.3 });
+      for (const [lx, lz] of [[cx, 13.2], [cx - 5.4, 22.8], [cx + 5.4, 12]]) P.floorLamp(s, lx, lz, { shade: '#fff1c9' });
+      P.rug(s, cx - 2.5, 15, 0, { w: 3, d: 2.2, color: '#d7ccf2' }); P.rug(s, cx, 20, 0, { w: 4, d: 2.5, tex: s.tex('m-furnrug', () => T.stripes(['#9aa78f', '#ffffff'], { dir: 'v' })), tile: 1 });
+      P.sign(s, cx, 9.86, 2, { w: 5, color: '#45c48b', y: 3.4 });
+    }
+    // ----- food court
+    {
+      const x0 = sx[2], x1 = sx[3];
+      const stalls = [['#e94f4f', -3], ['#ffc93c', 3], ['#45c48b', 9], ['#3e86f5', 15]];
+      for (const [c, x] of stalls) { P.kitchenRun(s, x, 23.72, 2, { len: 4.6, color: c, upper: false }); P.sign(s, x, 24, 2, { w: 4, color: c, y: 2.6 }); }
+      for (const x of [x0 + 3, x0 + 8, x0 + 13, x0 + 18, x0 + 23]) for (const z of [14, 18.5]) P.cafeteriaTable(s, x, z, 0, { len: 2.2, bench: ['#e94f4f', '#3e86f5', '#45c48b', '#ffc93c'][Math.round(x + z) % 4] });
+      for (const [bx, bz] of [[x0 + 0.6, 11], [x1 - 0.6, 11], [x0 + 0.6, 22.5]]) P.trashBin(s, bx, bz, { color: '#9aa3ad' });
+      P.popcorn(s, x1 - 0.8, 21.5, 3);
+      for (const px of [x0 + 5.5, x0 + 15.5]) P.plant(s, px, 16.2, { big: 1.3, pot: '#ffffff' });
+    }
+    // ----- electronics
+    {
+      const x0 = sx[3], x1 = sx[4], cx = (x0 + x1) / 2;
+      P.tvWall(s, cx, 23.6, 2, { n: 4 }); P.tvWall(s, x1 - 0.3, 17, 3, { n: 3 });
+      P.desk(s, cx - 3, 15, 0, { w: 1.4 }); P.desk(s, cx, 15, 0, { w: 1.4 }); P.desk(s, cx + 3, 15, 0, { w: 1.4 });
+      P.storeShelf(s, cx - 2, 19, 1, { len: 3, seed: 80 }); P.checkout(s, x0 + 2, 11.6, 2, { color: '#3e86f5' });
+      P.sign(s, cx, 9.86, 2, { w: 5, color: '#3e86f5', y: 3.4 });
+    }
+    // ----- cinema lobby
+    {
+      P.popcorn(s, -30, -8.5, 1); P.popcorn(s, -30, -6.8, 1);
+      P.storeShelf(s, -27, -8.6, 0, { len: 4, seed: 90, color: '#3a1d3d' });
+      P.ropeLine(s, -26, -3, -20, -3, { color: '#d9a520' }); P.ropeLine(s, -26, 0, -20, 0, { color: '#d9a520' });
+      [-8, -3, 2, 7].forEach((z, i) => P.frameArt(s, -32, z, 1, { y: 1.3, w: 1.3, h: 1.9, seed: 160 + i, palette: ['#1d1a33', '#e94f4f', '#ffe14d', '#9be2ff', '#ffffff'] }));
+      P.bench(s, -23, 6.5, 0, { w: 2, color: '#8e2b3b' }); P.bench(s, -23, 9.2, 2, { w: 2, color: '#8e2b3b' });
+      for (const [px, pz] of [[-16.8, -9.3], [-31.3, 9.3]]) P.plant(s, px, pz, { big: 1 });
+      P.receptionDesk(s, -28.5, 3.8, 1, { len: 3, color: '#3a1d3d' });
+      P.vending(s, -18, 9.6, 2, { color: '#9a6cf0' });
+    }
+    // ----- garden centre
+    {
+      const pots = ['#e07a4f', '#ffffff', '#2d3a6b', '#ffc93c', '#9a6cf0'];
+      let n = 0;
+      for (const x of [19, 21.5, 24, 26.5, 29.5]) for (const z of [-8, -5, 5, 8]) { P.plant(s, x, z + ((n % 2) ? 0.4 : -0.3), { big: 0.8 + (n % 3) * 0.3, pot: pots[n % 5] }); n++; }
+      const fl = [['#ff7fb0', '#ffffff'], ['#ffc93c', '#ff8a2b'], ['#9a6cf0', '#ffffff'], ['#e94f4f', '#ffc93c']];
+      [-2.4, 0, 2.4].forEach((z, i) => P.produceStand(s, 31.62, z, 3, { colors: fl[i], seed: 30 + i }));
+      P.pallet(s, 22, 0, 0, { seed: 12, rows: 2 }); P.pallet(s, 25.5, 0, 0, { seed: 13, rows: 1 });
+      P.fountain(s, 28, 0, { r: 1.0 });
+      P.bench(s, 19.5, 0, 1, { w: 1.6, color: '#7a5232' });
+    }
+    P.clutter(s, 95, P.CLUTTER.market, 31);
+  },
+};
+
+export const STAGES = [...SMALL_STAGES, HOUSE, SCHOOL, MARKET, MUSEUM, HOTEL, MALL];
