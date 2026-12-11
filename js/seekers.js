@@ -20,6 +20,15 @@ function coneMaterial(L) {
 }
 
 let ID = 0;
+export const SEEKER_SCALE = 0.85;
+export const SKINS = {
+  navy: { label: 'Classic', price: 0, body: '#2c3160', accent: '#ffb020' },
+  mint: { label: 'Mint', price: 80, body: '#2bb39a', accent: '#ffffff' },
+  cherry: { label: 'Cherry', price: 80, body: '#d6304f', accent: '#ffd23f' },
+  sunny: { label: 'Sunny', price: 100, body: '#ffc83d', accent: '#1d1a33' },
+  galaxy: { label: 'Galaxy', price: 300, body: '#3b1f6e', accent: '#5ff2ff' },
+  gold: { label: 'Gold', price: 400, body: '#d9a520', accent: '#fff3c4', metal: 0.8 },
+};
 export class Seeker {
   constructor({ controlled = false, skill = 1, name = 'Seeker' } = {}) {
     this.id = ++ID; this.name = name; this.controlled = controlled; this.skill = skill;
@@ -40,6 +49,8 @@ export class Seeker {
     if (!glowTex) glowTex = softDot(64);
     const navy = new THREE.MeshStandardMaterial({ color: '#2c3160', roughness: 0.35, metalness: 0.35 });
     const accent = new THREE.MeshStandardMaterial({ color: '#ffb020', roughness: 0.4, metalness: 0.2 });
+    this.bodyMat = navy; this.accentMat = accent;
+    this.root.scale.setScalar(SEEKER_SCALE);
     const glass = new THREE.MeshStandardMaterial({ color: '#0f1230', roughness: 0.12, metalness: 0.5 });
     this.body = new THREE.Group(); this.root.add(this.body);
     const shell = new THREE.Mesh(new THREE.SphereGeometry(0.48, 36, 24), navy);
@@ -81,7 +92,13 @@ export class Seeker {
     this.cone.visible = !this.controlled;
   }
 
-  get eye() { return new THREE.Vector3(this.pos.x + Math.sin(this.yaw) * 0.5, this.pos.y + 1.22 + Math.sin(this.bob) * 0.05, this.pos.z + Math.cos(this.yaw) * 0.5); }
+  get eye() { const k = SEEKER_SCALE; return new THREE.Vector3(this.pos.x + Math.sin(this.yaw) * 0.5 * k, this.pos.y + (1.22 + Math.sin(this.bob) * 0.05) * k, this.pos.z + Math.cos(this.yaw) * 0.5 * k); }
+
+  setSkin(name) {
+    const sk = SKINS[name] || SKINS.navy;
+    this.bodyMat.color.set(sk.body); this.accentMat.color.set(sk.accent);
+    this.bodyMat.metalness = sk.metal || 0.35; this.bodyMat.roughness = sk.metal ? 0.25 : 0.35;
+  }
   get forward() { return new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw)); }
 
   setEye(kind) {
@@ -138,7 +155,9 @@ export class Seeker {
     if (this.controlled || this.state === 'dock' || this.state === 'off') return;
     this.timer -= dt;
     this.senseTimer = (this.senseTimer || 0) - dt;
-    if (this.state !== 'catch') this.sense(dt, ctx);
+    // look around ten times a second
+    this.senseAcc = (this.senseAcc || 0) + dt;
+    if (this.state !== 'catch' && this.senseAcc >= 0.1) { this.sense(this.senseAcc, ctx); this.senseAcc = 0; }
 
     let maxS = 0, top = null;
     for (const [h, s] of this.susp) if (!h.caught && s > maxS) { maxS = s; top = h; }
@@ -229,7 +248,7 @@ export class Seeker {
             const distF = Math.max(0.15, Math.min(1, 1.25 - dist / 9));
             let vf = vis == null ? 0 : Math.max(0, Math.min(1, (vis - 0.04) / 0.16));
             vf = vf * vf * (3 - 2 * vf);
-            const moving = h.movingRecently ? 2.6 : 0;
+            const moving = h.movingRecently ? 2.6 * (h.quietFeet ? 0.65 : 1) : 0;
             const focus = this.target === h ? 1.4 : 1;
             const bored = this.bored.has(h) && !h.movingRecently ? 0.25 : 1;
             rate = (vf * 1.35 + moving) * distF * focus * bored * this.skill * 0.4;

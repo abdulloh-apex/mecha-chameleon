@@ -22,10 +22,10 @@ export class BotHider {
     if (s.y > 0.02) {
       // stand next to the raised spot first, then hop up
       let best = null, bd = Infinity;
-      for (let a = 0; a < 16; a++) for (const rr of [0.9, 1.3, 1.8, 2.4]) {
+      for (let a = 0; a < 16; a++) for (const rr of [0.7, 1.0, 1.4, 1.9, 2.5]) {
         const x = s.x + Math.cos(a / 16 * Math.PI * 2) * rr, z = s.z + Math.sin(a / 16 * Math.PI * 2) * rr;
-        if (!st.isFree(x, z, 0.4, 0, 1.0)) continue;
-        if (st.groundAt(x, z, 0.4, 0.05) > 0.05) continue;
+        if (!st.isFree(x, z, 0.25, 0, 1.0)) continue;
+        if (st.groundAt(x, z, 0.25, 0.05) > 0.05) continue;
         const d = Math.hypot(x - from.x, z - from.z) * 0.2 + rr;
         if (d < bd) { bd = d; best = { x, z }; }
       }
@@ -60,9 +60,9 @@ export class BotHider {
     else dir = new THREE.Vector2(-s.x, -s.z).normalize().add(new THREE.Vector2(Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(0.8)).normalize();
     for (let d = 5.5; d > 1.6; d -= 0.5) {
       const x = s.x + dir.x * d, z = s.z + dir.y * d;
-      if (st.isFree(x, z, 0.3, 0, 1.6)) return new THREE.Vector3(x, 1.25, z);
+      if (st.isFree(x, z, 0.3, 0, 1.6)) return new THREE.Vector3(x, 1.05, z);
     }
-    return new THREE.Vector3(s.x + dir.x * 2, 1.25, s.z + dir.y * 2);
+    return new THREE.Vector3(s.x + dir.x * 2, 1.05, s.z + dir.y * 2);
   }
 
   // produce target colors (does not apply them)

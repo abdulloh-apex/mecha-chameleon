@@ -147,41 +147,66 @@ const kneelLegs = { hpL: A(0, 0, 0.06), knL: A(1.57), hpR: A(0, 0, -0.06), knR: 
 const heelLegs = { hpL: A(-1.45, 0, 0.12), knL: A(2.75), hpR: A(-1.45, 0, -0.12), knR: A(2.75) };
 
 export const POSES = {
-  stand: pose('Stand', 1.2, 0.3, {}),
-  point: pose('Point', 1.2, 0.3, {
+  stand: pose('Stand', 1.2, 0.17, {}),
+  point: pose('Point', 1.2, 0.17, {
     shR: A(-1.5, 0, -0.06), elR: A(0), shL: A(0.15, 0, 0.85), elL: A(0, 0, -1.95), neck: A(0, -0.15, 0),
   }),
-  facepalm: pose('Facepalm', 1.2, 0.3, {
+  facepalm: pose('Facepalm', 1.2, 0.17, {
     neck: A(0.38, 0, 0), spine: A(0.08, 0, 0),
     shR: A(-1.55, 0.3, 0.55), elR: A(-2.3, 0, 0), shL: A(-0.9, 0, -0.5), elL: A(-1.7, -0.4, 0),
   }),
-  oops: pose('Hands up', 1.25, 0.3, {
+  oops: pose('Hands up', 1.25, 0.18, {
     shL: A(0, 0, 2.45), elL: A(0, 0, 1.95), shR: A(0, 0, -2.45), elR: A(0, 0, -1.95), neck: A(0.1, 0, 0),
   }),
-  cheer: pose('Cheer', 1.5, 0.3, {
+  cheer: pose('Cheer', 1.5, 0.17, {
     shL: A(0, 0, 2.7), elL: A(0, 0, 0.12), shR: A(0, 0, -2.7), elR: A(0, 0, -0.12), neck: A(-0.15, 0, 0),
   }),
-  star: pose('Star', 1.45, 0.32, {
+  star: pose('Star', 1.45, 0.22, {
     hipsY: 0.465, shL: A(0, 0, 2.2), elL: A(0, 0, 0.1), shR: A(0, 0, -2.2), elR: A(0, 0, -0.1),
     hpL: A(0, 0, 0.42), hpR: A(0, 0, -0.42),
   }),
-  pray: pose('Pray', 0.85, 0.3, {
+  pray: pose('Pray', 0.85, 0.2, {
     hipsY: 0.31, hipsZ: 0.08, ...kneelLegs, neck: A(0.3, 0, 0),
     shL: A(-0.55, 0, -0.12), elL: A(-1.75, -0.55, 0), shR: A(-0.55, 0, 0.12), elR: A(-1.75, 0.55, 0),
   }),
-  sit: pose('Sit', 0.72, 0.3, {
+  sit: pose('Sit', 0.72, 0.22, {
     hipsY: 0.19, hipsZ: -0.1, ...heelLegs,
     shL: A(-0.55, 0, 0.1), elL: A(-0.35), shR: A(-0.55, 0, -0.1), elR: A(-0.35),
   }),
-  curl: pose('Curl up', 0.48, 0.34, {
+  curl: pose('Curl up', 0.48, 0.24, {
     hipsY: 0.19, hipsZ: -0.15, ...heelLegs, spine: A(1.15, 0, 0), neck: A(0.9, 0, 0),
     shL: A(-0.35, 0, -0.25), elL: A(-1.3), shR: A(-0.35, 0, 0.25), elR: A(-1.3),
   }),
-  lie: pose('Lie down', 0.3, 0.5, {
+  lie: pose('Lie down', 0.3, 0.3, {
     hipsY: 0.13, hipsZ: 0.12, body: A(-Math.PI / 2, 0, 0),
     shL: A(0, 0, 0.18), elL: A(0), shR: A(0, 0, -0.18), elR: A(0),
   }),
 };
+export const HATS = {
+  cap: { label: 'Cap', price: 60 },
+  beanie: { label: 'Beanie', price: 60 },
+  party: { label: 'Party hat', price: 80 },
+  tophat: { label: 'Top hat', price: 120 },
+  bunny: { label: 'Bunny ears', price: 150 },
+  crown: { label: 'Crown', price: 250 },
+};
+
+function mergeGeos(list) {
+  const pos = [], nor = [], uv = [], idx = []; let off = 0;
+  for (const g of list) {
+    const p = g.attributes.position, n = g.attributes.normal, u = g.attributes.uv;
+    for (let i = 0; i < p.count; i++) { pos.push(p.getX(i), p.getY(i), p.getZ(i)); nor.push(n.getX(i), n.getY(i), n.getZ(i)); uv.push(u.getX(i), u.getY(i)); }
+    const ix = g.index; for (let i = 0; i < ix.count; i++) idx.push(ix.getX(i) + off);
+    off += p.count;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  out.setIndex(idx);
+  return out;
+}
+
 export const POSE_ORDER = ['stand', 'point', 'facepalm', 'oops', 'cheer', 'star', 'pray', 'sit', 'curl', 'lie'];
 // poses that keep the legs free to walk in
 const STANDING = new Set(['stand', 'point', 'facepalm', 'oops', 'cheer']);
@@ -237,6 +262,45 @@ export class Figure {
       const kn = J(hp, 0, -0.25, 0);
       this.addPart('shin' + s, 'leg' + s, new THREE.CapsuleGeometry(0.058, 0.16, 6, 18), 64, kn, V(0, -0.112, 0));
       Object.assign(this.joints, { ['sh' + s]: sh, ['el' + s]: el, ['hp' + s]: hp, ['kn' + s]: kn });
+    }
+  }
+
+  // Hats are paintable too, so they never give you away
+  setHat(name) {
+    this.parts = this.parts.filter(p => {
+      if (p.region !== 'hat') return true;
+      p.mesh.parent.remove(p.mesh); p.tex.dispose(); p.material.dispose(); p.mesh.geometry.dispose(); return false;
+    });
+    this.hat = HATS[name] ? name : null;
+    if (!this.hat) return;
+    const V = (x, y, z) => new THREE.Vector3(x, y, z); const n = this.neck;
+    const add = (nm, geo, size, pos, scale, rot) => { const p = this.addPart(nm, 'hat', geo, size, n, pos, scale); if (rot) p.mesh.rotation.copy(rot); p.mesh.userData.chameleon = this; return p; };
+    const E = (x, y, z) => new THREE.Euler(x, y, z);
+    if (name === 'cap') {
+      add('hatTop', new THREE.SphereGeometry(0.147, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), 64, V(0, 0.135, 0), null, E(-0.08, 0, 0));
+      add('hatBrim', new THREE.SphereGeometry(1, 20, 10), 64, V(0, 0.145, 0.15), V(0.12, 0.014, 0.1));
+    } else if (name === 'beanie') {
+      add('hatTop', new THREE.SphereGeometry(0.151, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), 64, V(0, 0.125, 0), V(1, 1.12, 1));
+      add('hatPom', new THREE.SphereGeometry(0.048, 14, 10), 32, V(0, 0.31, 0));
+    } else if (name === 'party') {
+      add('hatTop', new THREE.ConeGeometry(0.085, 0.24, 20, 1, true), 64, V(0.02, 0.36, 0), null, E(0, 0, -0.15));
+      add('hatPom', new THREE.SphereGeometry(0.032, 12, 8), 32, V(0.04, 0.49, 0));
+    } else if (name === 'tophat') {
+      add('hatTop', new THREE.CylinderGeometry(0.095, 0.095, 0.2, 24, 1, true), 64, V(0, 0.36, 0));
+      add('hatLid', new THREE.SphereGeometry(1, 20, 8), 32, V(0, 0.46, 0), V(0.095, 0.012, 0.095));
+      add('hatBrim', new THREE.SphereGeometry(1, 24, 10), 64, V(0, 0.262, 0), V(0.18, 0.014, 0.18));
+    } else if (name === 'bunny') {
+      for (const sd of [-1, 1]) add('hatEar', new THREE.CapsuleGeometry(0.032, 0.17, 6, 12), 32, V(sd * 0.065, 0.36, -0.02), V(1, 1, 0.6), E(0, 0, -sd * 0.22));
+    } else if (name === 'crown') {
+      add('hatBand', new THREE.CylinderGeometry(0.108, 0.1, 0.06, 24, 1, true), 64, V(0, 0.275, 0));
+      const spikes = [];
+      for (let i = 0; i < 6; i++) {
+        const a = i / 6 * Math.PI * 2; const g = new THREE.ConeGeometry(0.026, 0.075, 8, 1, true);
+        g.translate(Math.cos(a) * 0.1, 0.34, Math.sin(a) * 0.1);
+        const uv = g.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setX(k, (i + uv.getX(k) * 0.96 + 0.02) / 6);
+        spikes.push(g);
+      }
+      add('hatSpikes', mergeGeos(spikes), 64, V(0, 0, 0));
     }
   }
 

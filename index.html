@@ -47,11 +47,14 @@
           <span class="mode-sub">Find every painted hider before time runs out</span>
         </button>
       </div>
-      <div class="stage-head">Pick a room</div>
+      <div class="stage-head"><span>Pick a room</span><span class="st-arrows"><button id="stPrev" aria-label="Show earlier rooms"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button id="stNext" aria-label="Show more rooms"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></span></div>
       <div class="stages" id="stageList"></div>
     </div>
     <div class="menu-top">
-      <div class="star-total" title="Stars earned"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z"/></svg><b id="starTotal">0</b><span>/18</span></div>
+      <div class="coin-pill" title="Coins"><span class="coin" aria-hidden="true"></span><b id="coinCount">0</b></div>
+      <div class="star-total" title="Stars earned"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z"/></svg><b id="starTotal">0</b><span>/42</span></div>
+      <button class="icon-btn" id="btnBoard" aria-label="Leaderboard"><svg viewBox="0 0 24 24"><path d="M7 3h10v2h3v3a4 4 0 0 1-4 4h-.3A5 5 0 0 1 13 14.9V17h3v3H8v-3h3v-2.1A5 5 0 0 1 8.3 12H8a4 4 0 0 1-4-4V5h3zm0 4H6v1a2 2 0 0 0 1 1.7zm10 0v2.7A2 2 0 0 0 18 8V7z"/></svg></button>
+      <button class="icon-btn shop-btn" id="btnShop" aria-label="Shop"><svg viewBox="0 0 24 24"><path d="M7 7V6a5 5 0 0 1 10 0v1h3l-1 14H5L4 7zm2 0h6V6a3 3 0 0 0-6 0z"/></svg></button>
       <button class="icon-btn" id="btnHow" aria-label="How to play">?</button>
       <button class="icon-btn" id="btnSettings" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8.4 4.9l1.6 1.2-1.8 3.2-1.9-.7a7.6 7.6 0 0 1-1.7 1l-.3 2h-3.6l-.3-2a7.6 7.6 0 0 1-1.7-1l-1.9.7-1.8-3.2 1.6-1.2a7.7 7.7 0 0 1 0-2L3 9.2l1.8-3.2 1.9.7a7.6 7.6 0 0 1 1.7-1l.3-2h3.6l.3 2a7.6 7.6 0 0 1 1.7 1l1.9-.7 1.8 3.2-1.6 1.2a7.7 7.7 0 0 1 0 2z"/></svg></button>
     </div>
@@ -59,6 +62,11 @@
       <img src="https://github.com/abdulloh-apex.png?size=80" alt="" onerror="this.style.display='none'">
       <span>Made by Abdulloh</span>
     </a>
+    <button class="name-chip" id="nameChip" aria-label="Change your name">
+      <span class="av" id="pAv">P</span>
+      <span class="nm"><span id="pName">Joining</span><svg class="vb hidden" id="pVer" viewBox="0 0 24 24" aria-label="Verified"><path d="M12 2l2.4 1.8 3-.2.9 2.9 2.5 1.7-1 2.8 1 2.8-2.5 1.7-.9 2.9-3-.2L12 22l-2.4-1.8-3 .2-.9-2.9-2.5-1.7 1-2.8-1-2.8 2.5-1.7.9-2.9 3 .2z" fill="#3e86f5"/><path d="M8 12.2l2.6 2.6L16.2 9" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      <svg class="pen" viewBox="0 0 24 24"><path d="M15.5 4.5l4 4L8 20H4v-4z"/></svg>
+    </button>
   </section>
 
   <section id="hud" class="screen">
@@ -94,15 +102,14 @@
       <div class="pb-row">
         <div class="seg tools">
           <button class="tool sel" data-tool="brush"><svg viewBox="0 0 24 24"><path d="M19.5 3.5c1 1-6.3 9.2-7.8 10.7l-2-2C11.2 10.7 18.5 2.5 19.5 3.5zM8.6 13.3l2 2c-.4 2.6-2.6 4.6-6.6 4.2 1.3-1.1 1-2.6 1.7-4 .6-1.3 1.6-2 2.9-2.2z"/></svg><span>Brush</span></button>
-          <button class="tool" data-tool="dropper"><svg viewBox="0 0 24 24"><path d="M17.6 3.4a2.6 2.6 0 0 1 3 3l-2.4 2.4 1 1-1.4 1.4-1-1-7.6 7.6c-.5.5-1.1.8-1.8.9l-2.2.4.4-2.2c.1-.7.4-1.3.9-1.8l7.6-7.6-1-1 1.4-1.4 1 1z"/></svg><span>Dropper</span></button>
+          <button class="tool" data-tool="dropper"><svg viewBox="0 0 24 24"><path d="M17.6 3.4a2.6 2.6 0 0 1 3 3l-2.4 2.4 1 1-1.4 1.4-1-1-7.6 7.6c-.5.5-1.1.8-1.8.9l-2.2.4.4-2.2c.1-.7.4-1.3.9-1.8l7.6-7.6-1-1 1.4-1.4 1 1z"/></svg><span>Picker</span></button>
           <button class="tool" data-tool="fill"><svg viewBox="0 0 24 24"><path d="M10 3l8.5 8.5-6.4 6.4a2 2 0 0 1-2.8 0L3.6 12.2a2 2 0 0 1 0-2.8L8.6 4.4 7 2.8 8.4 1.4zM20 14.5s2 2.3 2 3.6a2 2 0 0 1-4 0c0-1.3 2-3.6 2-3.6z"/></svg><span>Fill</span></button>
           <button class="tool snap" id="btnSnap"><svg viewBox="0 0 24 24"><path d="M9 4l-1.5 2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.5L15 4zm3 4.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9z"/></svg><span>Snap</span><i id="snapLeft">2</i></button>
         </div>
-        <div class="seg sizes" id="sizes">
-          <button data-size="0.05" aria-label="Small brush"><i style="--d:8px"></i></button>
-          <button data-size="0.1" class="sel" aria-label="Medium brush"><i style="--d:14px"></i></button>
-          <button data-size="0.2" aria-label="Large brush"><i style="--d:20px"></i></button>
-        </div>
+        <label class="seg size" title="Brush size">
+          <i class="size-dot" id="sizeDot"></i>
+          <input type="range" id="brushSize" min="0" max="4" step="1" value="2" aria-label="Brush size">
+        </label>
         <button class="tool" id="btnUndo"><svg viewBox="0 0 24 24"><path d="M9 5L3 10.5 9 16v-3.6c4.2 0 7.3 1.1 9.5 4.6-.8-4.6-3.6-8.7-9.5-9.3z"/></svg><span>Undo</span></button>
         <button class="done" id="btnDone">Done</button>
       </div>
@@ -146,10 +153,41 @@
     <div class="panel wide">
       <h2>How to play</h2>
       <div class="how-grid">
-        <div><h3>Hide</h3><p>You start as a plain white figure. Find a spot, tap Paint, grab colors from the room with the dropper and brush them onto your body. The camo meter shows how well you blend in from where your camera is.</p><p>When the seekers wake up, hold still. They notice anything that moves or stands out, and a curious seeker comes closer. Survive until the timer ends.</p></div>
-        <div><h3>Seek</h3><p>The bots have painted themselves into the room. Walk around and tap anything that looks a little off. A wrong tap costs you 3 seconds. Scan pulses a hint around you.</p><h3>Controls</h3><p>Move with WASD or the stick on the left. Drag to look around, scroll or pinch to zoom. Space jumps, E opens paint, Q changes pose. Walking makes you stand up again.</p></div>
+        <div><h3>Hide</h3><p>You start as a plain white figure. Find a spot, tap Paint, use the Picker to copy colors from the room, change the brush size with the slider, and brush the colors onto your body. The camo meter shows how well you blend in from where your camera is.</p><p>When the seekers wake up, hold still. They notice anything that moves or stands out, and a curious seeker comes closer. Survive until the timer ends.</p></div>
+        <div><h3>Coins and shop</h3><p>Every round earns coins. Spend them in the shop on hats (you can paint them too), robot colors and power-ups. Your best players show on the leaderboard.</p><h3>Seek</h3><p>The bots have painted themselves into the room. Walk around and tap anything that looks a little off. A wrong tap costs you 3 seconds. Scan pulses a hint around you.</p><h3>Controls</h3><p>Move with WASD or the stick on the left. Use the Picker to copy any color you tap, and the slider to change brush size. Drag to look around, scroll or pinch to zoom. Space jumps, E opens paint, Q changes pose. Walking makes you stand up again.</p></div>
       </div>
       <button class="btn primary" data-close>Got it</button>
+    </div>
+  </section>
+
+  <section id="nameM" class="screen overlay">
+    <div class="panel">
+      <h2 id="nameH">Pick your name</h2>
+      <p>Your name shows on the leaderboard. It is the same name in all of Abdulloh's games.</p>
+      <input id="nameIn" class="text-in" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Your name">
+      <p class="msg" id="nameMsg"></p>
+      <button class="btn primary" id="nameGo">Save name</button>
+      <button class="btn" data-close>Not now</button>
+    </div>
+  </section>
+
+  <section id="boardM" class="screen overlay">
+    <div class="panel wide board">
+      <h2>Leaderboard</h2>
+      <div class="tabs" id="lbTabs"></div>
+      <ol class="lb" id="lbList"></ol>
+      <p class="lb-me" id="lbMe"></p>
+      <button class="btn primary" data-close>Close</button>
+    </div>
+  </section>
+
+  <section id="shopM" class="screen overlay">
+    <div class="panel wide shop">
+      <div class="shop-head"><h2>Shop</h2><div class="coin-pill"><span class="coin" aria-hidden="true"></span><b id="shopCoins">0</b></div></div>
+      <div class="tabs" id="shopTabs"></div>
+      <p class="shop-note" id="shopNote"></p>
+      <div class="shop-grid" id="shopGrid"></div>
+      <button class="btn primary" data-close>Done</button>
     </div>
   </section>
 
@@ -159,6 +197,8 @@
       <p id="resSub"></p>
       <div class="stars" id="resStars"></div>
       <ul class="stats" id="resStats"></ul>
+      <p class="res-coins" id="resCoins"></p>
+      <p class="res-rank" id="resRank"></p>
       <div class="res-buttons">
         <button class="btn primary" id="btnAgain">Play again</button>
         <button class="btn" id="btnNext">Next room</button>

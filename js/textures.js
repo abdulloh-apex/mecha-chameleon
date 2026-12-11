@@ -318,3 +318,152 @@ export function softDot(size = 64) {
   const t = new THREE.CanvasTexture(c);
   return t;
 }
+
+// ---------- realistic room materials ----------
+function ctx2d(size, h = size) { const c = makeCanvas(size, h); return [c, c.getContext('2d', { willReadFrequently: true })]; }
+
+export function carpet(color, { size = 128, g = 18, seed = 3 } = {}) {
+  const [c, x] = ctx2d(size); x.fillStyle = color; x.fillRect(0, 0, size, size);
+  grain(x, size, size, g, seed); return finish(c);
+}
+
+export function speckle(bg, colors, { size = 256, count = 900, seed = 5, g = 6 } = {}) {
+  const [c, x] = ctx2d(size); const r = rng(seed); x.fillStyle = bg; x.fillRect(0, 0, size, size);
+  for (let i = 0; i < count; i++) { x.fillStyle = colors[Math.floor(r() * colors.length)]; x.fillRect(r() * size, r() * size, 1 + r() * 2.5, 1 + r() * 2.5); }
+  grain(x, size, size, g); return finish(c);
+}
+
+export function marble(base = '#f1eee9', vein = '#c9c3ba', { size = 256, seed = 7 } = {}) {
+  const [c, x] = ctx2d(size); const r = rng(seed); x.fillStyle = base; x.fillRect(0, 0, size, size);
+  x.strokeStyle = vein; x.globalAlpha = 0.55;
+  for (let k = 0; k < 7; k++) {
+    x.lineWidth = 0.6 + r() * 1.8; x.beginPath(); let px = r() * size, py = -10; x.moveTo(px, py);
+    while (py < size + 10) { px += (r() - 0.5) * 30; py += 10 + r() * 20; x.lineTo(px, py); }
+    x.stroke();
+  }
+  x.globalAlpha = 1; grain(x, size, size, 5, seed); return finish(c);
+}
+
+// cupboard doors: two panels per tile with a handle each
+export function cabinets(color, { handle = '#8a8a8a', line = 'rgba(0,0,0,0.18)', size = 256 } = {}) {
+  const [c, x] = ctx2d(size); x.fillStyle = color; x.fillRect(0, 0, size, size);
+  x.strokeStyle = line; x.lineWidth = 4;
+  for (let i = 0; i < 2; i++) {
+    x.strokeRect(i * size / 2 + 8, 10, size / 2 - 16, size - 20);
+    x.fillStyle = handle; x.fillRect(i * size / 2 + (i ? 22 : size / 2 - 30), size * 0.42, 8, size * 0.16);
+  }
+  grain(x, size, size, 5); return finish(c);
+}
+
+// supermarket shelf faces: rows of boxes, bottles and cans
+export function products({ seed = 1, size = 256, palette = ['#e94f4f', '#ffc93c', '#3e86f5', '#45c48b', '#ff8a2b', '#9a6cf0', '#ffffff', '#ff7fb0', '#23b5a5'] } = {}) {
+  const [c, x] = ctx2d(size); const r = rng(seed);
+  x.fillStyle = '#e9e6e0'; x.fillRect(0, 0, size, size);
+  let pos = 0;
+  while (pos < size) {
+    const kind = r(); const col = palette[Math.floor(r() * palette.length)];
+    let w = kind < 0.4 ? 26 + r() * 18 : kind < 0.75 ? 18 + r() * 8 : 14 + r() * 6;
+    if (pos + w > size) w = size - pos;
+    const h = kind < 0.4 ? size * (0.55 + r() * 0.35) : kind < 0.75 ? size * (0.45 + r() * 0.2) : size * (0.65 + r() * 0.3);
+    x.fillStyle = col;
+    if (kind < 0.4) x.fillRect(pos + 1, size - h, w - 2, h);
+    else if (kind < 0.75) { x.beginPath(); x.roundRect(pos + 1, size - h, w - 2, h, 6); x.fill(); }
+    else { x.beginPath(); x.roundRect(pos + 2, size - h, w - 4, h, [8, 8, 2, 2]); x.fill(); x.fillRect(pos + w / 2 - 3, size - h - 10, 6, 12); }
+    x.fillStyle = r() < 0.5 ? 'rgba(255,255,255,0.75)' : 'rgba(0,0,0,0.25)';
+    x.fillRect(pos + 4, size - h * 0.65, w - 8, h * 0.25);
+    pos += w;
+  }
+  grain(x, size, size, 5, seed); return finish(c);
+}
+
+export function lockers(color, { size = 256, line = 'rgba(0,0,0,0.3)' } = {}) {
+  const [c, x] = ctx2d(size); x.fillStyle = color; x.fillRect(0, 0, size, size);
+  x.fillStyle = line;
+  for (let i = 0; i < 2; i++) {
+    const ox = i * size / 2;
+    x.fillRect(ox, 0, 3, size);
+    for (let k = 0; k < 5; k++) x.fillRect(ox + 24, 20 + k * 9, size / 2 - 48, 4);
+    x.fillRect(ox + size / 2 - 22, size * 0.5, 8, 26);
+  }
+  grain(x, size, size, 6); return finish(c);
+}
+
+export function cardboard({ size = 256, seed = 2 } = {}) {
+  const [c, x] = ctx2d(size); x.fillStyle = '#c99a62'; x.fillRect(0, 0, size, size);
+  x.fillStyle = '#d8b27c'; x.fillRect(size * 0.44, 0, size * 0.12, size);
+  x.strokeStyle = 'rgba(90,60,30,0.5)'; x.lineWidth = 3; x.strokeRect(size * 0.15, size * 0.62, size * 0.22, size * 0.2);
+  x.beginPath(); x.moveTo(size * 0.7, size * 0.66); x.lineTo(size * 0.82, size * 0.78); x.moveTo(size * 0.82, size * 0.66); x.lineTo(size * 0.7, size * 0.78); x.stroke();
+  grain(x, size, size, 10, seed); return finish(c, { repeat: false });
+}
+
+export function skyWindow({ size = 256, seed = 4 } = {}) {
+  const [c, x] = ctx2d(size); const r = rng(seed);
+  const grd = x.createLinearGradient(0, 0, 0, size); grd.addColorStop(0, '#7ec8f6'); grd.addColorStop(1, '#d8f1ff');
+  x.fillStyle = grd; x.fillRect(0, 0, size, size);
+  x.fillStyle = 'rgba(255,255,255,0.9)';
+  for (let k = 0; k < 4; k++) { const cx = r() * size, cy = 30 + r() * size * 0.4; for (let j = 0; j < 4; j++) { x.beginPath(); x.arc(cx + j * 16, cy + (j % 2) * 6, 14 + r() * 8, 0, Math.PI * 2); x.fill(); } }
+  x.fillStyle = '#7cc46b'; x.beginPath(); x.moveTo(0, size); x.lineTo(0, size * 0.8);
+  for (let xx = 0; xx <= size; xx += 32) x.lineTo(xx, size * (0.78 + r() * 0.06)); x.lineTo(size, size); x.fill();
+  return finish(c, { repeat: false });
+}
+
+// painted wall with a lower panel and a rail (tile = wall height)
+export function wainscot(top, bottom, { size = 256, rail = '#ffffff', frac = 0.36 } = {}) {
+  const [c, x] = ctx2d(size); x.fillStyle = top; x.fillRect(0, 0, size, size);
+  const y = size * (1 - frac); x.fillStyle = bottom; x.fillRect(0, y, size, size - y);
+  x.fillStyle = 'rgba(0,0,0,0.12)'; for (let i = 0; i < 4; i++) x.fillRect(i * size / 4, y + 8, 3, size - y - 8);
+  x.fillStyle = rail; x.fillRect(0, y - 6, size, 10);
+  grain(x, size, size, 5); return finish(c);
+}
+
+export function chalkboard({ size = 256, seed = 9, bg = '#2f5d46' } = {}) {
+  const [c, x] = ctx2d(size); const r = rng(seed); x.fillStyle = bg; x.fillRect(0, 0, size, size);
+  x.strokeStyle = 'rgba(255,255,255,0.75)'; x.lineWidth = 3; x.lineCap = 'round';
+  for (let k = 0; k < 6; k++) { const y = 30 + k * 34; x.beginPath(); x.moveTo(20, y); for (let xx = 20; xx < 20 + 60 + r() * 150; xx += 8) x.lineTo(xx, y + Math.sin(xx * 0.4 + k) * 4); x.stroke(); }
+  x.font = 'bold 40px sans-serif'; x.fillStyle = 'rgba(255,255,255,0.8)'; x.fillText('2+3=5', 120, 220);
+  grain(x, size, size, 8, seed); return finish(c, { repeat: false });
+}
+
+export function corkboard({ size = 256, seed = 12 } = {}) {
+  const [c, x] = ctx2d(size); const r = rng(seed); x.fillStyle = '#c69a6a'; x.fillRect(0, 0, size, size);
+  grain(x, size, size, 30, seed);
+  const cols = ['#ffffff', '#ffe066', '#9be2ff', '#ffb3c7', '#b9f0a8'];
+  for (let k = 0; k < 9; k++) {
+    x.save(); x.translate(20 + r() * (size - 60), 20 + r() * (size - 70)); x.rotate((r() - 0.5) * 0.3);
+    x.fillStyle = cols[k % cols.length]; x.fillRect(0, 0, 44 + r() * 20, 54 + r() * 16);
+    x.fillStyle = 'rgba(0,0,0,0.25)'; for (let l = 0; l < 4; l++) x.fillRect(6, 12 + l * 10, 30, 3);
+    x.fillStyle = '#e33'; x.beginPath(); x.arc(22, 4, 4, 0, Math.PI * 2); x.fill(); x.restore();
+  }
+  return finish(c, { repeat: false });
+}
+
+// a heap of round fruit or veg
+export function produce(colors, { size = 128, seed = 6, bg = '#5a3b22' } = {}) {
+  const [c, x] = ctx2d(size); const r = rng(seed); x.fillStyle = bg; x.fillRect(0, 0, size, size);
+  for (let i = 0; i < 60; i++) {
+    const cx = r() * size, cy = r() * size, rad = 9 + r() * 6; x.fillStyle = colors[Math.floor(r() * colors.length)];
+    wrapDraw(size, (ox, oy) => { x.beginPath(); x.arc(cx + ox, cy + oy, rad, 0, Math.PI * 2); x.fill(); });
+    x.fillStyle = 'rgba(255,255,255,0.35)'; x.beginPath(); x.arc(cx - rad * 0.3, cy - rad * 0.3, rad * 0.3, 0, Math.PI * 2); x.fill();
+  }
+  grain(x, size, size, 6, seed); return finish(c);
+}
+
+export function rugOrnate(bg, border, motif, { size = 256 } = {}) {
+  const [c, x] = ctx2d(size); x.fillStyle = border; x.fillRect(0, 0, size, size);
+  x.fillStyle = bg; x.fillRect(18, 18, size - 36, size - 36);
+  x.strokeStyle = motif; x.lineWidth = 6; x.strokeRect(30, 30, size - 60, size - 60);
+  x.fillStyle = motif; x.save(); x.translate(size / 2, size / 2); x.rotate(Math.PI / 4); x.fillRect(-40, -40, 80, 80); x.restore();
+  x.fillStyle = bg; x.beginPath(); x.arc(size / 2, size / 2, 22, 0, Math.PI * 2); x.fill();
+  for (const [px, py] of [[60, 60], [size - 60, 60], [60, size - 60], [size - 60, size - 60]]) { x.fillStyle = motif; x.beginPath(); x.arc(px, py, 10, 0, Math.PI * 2); x.fill(); }
+  grain(x, size, size, 12); return finish(c, { repeat: false });
+}
+
+export function screen({ size = 128, seed = 3 } = {}) {
+  const [c, x] = ctx2d(size); const r = rng(seed);
+  const grd = x.createLinearGradient(0, 0, size, size); grd.addColorStop(0, '#2b3a8f'); grd.addColorStop(1, '#13183a');
+  x.fillStyle = grd; x.fillRect(0, 0, size, size);
+  x.fillStyle = '#ffd23f'; x.beginPath(); x.arc(size * 0.7, size * 0.35, 14, 0, Math.PI * 2); x.fill();
+  x.fillStyle = '#45c48b'; x.beginPath(); x.moveTo(0, size); x.lineTo(size * 0.35, size * 0.55); x.lineTo(size * 0.7, size); x.fill();
+  x.fillStyle = '#2f9e57'; x.beginPath(); x.moveTo(size * 0.4, size); x.lineTo(size * 0.75, size * 0.6); x.lineTo(size, size); x.fill();
+  return finish(c, { repeat: false });
+}

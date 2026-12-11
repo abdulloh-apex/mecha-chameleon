@@ -4,7 +4,7 @@ A 3D paint-yourself hide-and-seek game that runs in the browser. Made by Abdullo
 
 ## How to play
 
-**Hide.** You start as a plain white figure. Find a spot, open Paint, grab colors from the room with the dropper and brush them onto your body. The camo meter shows how well you blend in from where your camera is. When the seeker robots wake up, hold still: they notice anything that moves or stands out, and a curious seeker comes closer for a look. Survive until the timer runs out.
+**Hide.** You start as a plain white figure. Find a spot, open Paint, use the Picker to copy colors from the room and brush them onto your body. The slider changes the brush size. The camo meter shows how well you blend in from where your camera is. When the seeker robots wake up, hold still: they notice anything that moves or stands out, and a curious seeker comes closer for a look. Survive until the timer runs out.
 
 **Seek.** Bot hiders paint themselves into the room. Walk around and tap anything that looks a little off. A wrong tap costs 3 seconds. Scan sends out a pulse that sparkles near hidden hiders.
 
@@ -21,15 +21,25 @@ A 3D paint-yourself hide-and-seek game that runs in the browser. Made by Abdullo
 
 There are 10 poses: Stand, Point, Facepalm, Hands up, Cheer, Star, Pray, Sit, Curl up and Lie down. Walking makes you stand up again.
 
-In paint mode: 1, 2 and 3 pick brush, dropper and fill; F takes a snap; Ctrl+Z undoes.
+In paint mode: 1, 2 and 3 pick Brush, Picker and Fill; F takes a snap; Ctrl+Z undoes.
 
 ## Rooms
 
 - **Toy Room** (easy): stripes, blocks and a ball pit
 - **Paint Studio** (medium): splatters, canvases and a swatch wall
 - **Sweet Shop** (hard): candy stripes and gumballs everywhere
+- **Cozy House** (big, medium): living room, kitchen, hall, bathroom, bedroom and kids' room
+- **School** (big, medium): classroom, library, art room, lab, cafeteria and a long hallway
+- **Supermarket** (big, hard): long aisles, freezers, produce, checkouts and a stockroom full of boxes
+- **Museum** (big, hard): statues, paintings, planets, a dinosaur and a gift shop
 
-Each room has 3 stars to earn in Hide and 3 in Seek.
+Each room has 3 stars to earn in Hide and 3 in Seek. Things in the rooms have tight hitboxes, so you can stand right against a wall, a shelf or a sofa and paint yourself to match it.
+
+## Coins, shop and leaderboard
+
+Every round gives coins: more for stars, for surviving, for finding hiders, and a bonus on the big maps. Spend them in the Shop on hats (you can paint them too), robot colors for Seek mode, and power-ups: Extra snap, Huge brush, Quiet feet, Head start and Quick scan.
+
+Pick a name with the name button. Nobody has to sign in. The name is shared with Abdulloh's other games, and the Leaderboard shows the most coins earned, Hide wins and Seek wins. Names are checked so they stay friendly.
 
 ## How it works
 
@@ -37,6 +47,7 @@ Each room has 3 stars to earn in Hide and 3 in Seek.
 - Seekers really look: each one renders a tiny picture of what it sees with and without you, and compares them. Good paint means nothing changes.
 - The Snap tool and the bots work out which colors would make a figure disappear from one viewpoint, including its own light and shade.
 - All sound is made in code, so there are no audio files to load.
+- Names and the leaderboard use Supabase. The page only calls database functions that check every request, and the key in `js/online.js` is the public one that is meant to be in web pages.
 
 ## Running it
 

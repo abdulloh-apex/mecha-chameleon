@@ -1,8 +1,11 @@
 import * as THREE from 'three';
-import { Stage, STAGES, sampleHit } from './stages.js';
-import { Figure, POSES, POSE_ORDER, noise3, poseThumbnails } from './figure.js';
+import { Stage, sampleHit } from './stage.js';
+import { STAGES } from './maps.js';
+import { Figure, POSES, POSE_ORDER, HATS, noise3, poseThumbnails } from './figure.js';
 import { Vision } from './camo.js';
-import { Seeker } from './seekers.js';
+import { Seeker, SKINS, SEEKER_SCALE } from './seekers.js';
+import { online, onOnline, ensureJoined, syncMe, probeBoard, isDefaultName, rename, NAME_MSG, cleanName, nameError, submitRound, loadBoard } from './online.js';
+import { POWERUPS, HAT_COLORS, shopThumbs } from './shop.js';
 import { BotHider, BOT_NAMES } from './bots.js';
 import { Input } from './input.js';
 import { Sound } from './audio.js';
@@ -17,7 +20,9 @@ const isTouch = matchMedia('(pointer: coarse)').matches;
 const SAVE_KEY = 'crownChameleon.v1';
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'); } catch { saved = {}; }
-const save = Object.assign({ stars: {}, sfx: true, music: true, hq: !isTouch, tips: {}, recent: [] }, saved);
+const save = Object.assign({ stars: {}, sfx: true, music: true, hq: !isTouch, tips: {}, recent: [], coins: 0, hat: null, robot: 'navy', owned: { hats: [], skins: ['navy'], up: [] }, namePrompted: false }, saved);
+save.owned = Object.assign({ hats: [], skins: ['navy'], up: [] }, save.owned);
+const hasUp = (k) => save.owned.up.includes(k);
 const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* private mode */ } };
 
 // ---------------------------------------------------------------- renderer
@@ -71,11 +76,7 @@ const G = {
 };
 window.__game = G;
 const PRESETS = ['#ffffff', '#1d1a33', '#e94f4f', '#ff8a2b', '#ffc93c', '#57d468', '#23b5a5', '#3e86f5', '#9a6cf0', '#ff7fb0', '#c98e55', '#8a8a8a'];
-const DIFF = [
-  { bots: 3, seekers: 2, hide: 70, seek: 55, skill: 0.8, seekBots: 4, seekTime: 100, botQ: [0.45, 0.8], seekQ: [0.7, 0.9] },
-  { bots: 4, seekers: 3, hide: 70, seek: 60, skill: 1.0, seekBots: 5, seekTime: 95, botQ: [0.5, 0.9], seekQ: [0.78, 0.95] },
-  { bots: 4, seekers: 3, hide: 65, seek: 65, skill: 1.25, seekBots: 6, seekTime: 90, botQ: [0.6, 0.95], seekQ: [0.85, 1.0] },
-];
+
 
 G.hideFromCapture = () => {
   const list = [fx.group];
@@ -98,7 +99,13 @@ function loadStage(idx) {
   scene.add(G.stage.group);
   scene.background = new THREE.Color(def.bg);
   hemi.color.set(def.light.sky); hemi.groundColor.set(def.light.ground); hemi.intensity = def.light.hemi;
-  sun.intensity = def.light.sun; sun.position.set(...def.light.sunPos); sun.target.position.set(0, 0, 0);
+  sun.intensity = def.light.sun; sun.target.position.set(0, 0, 0);
+  // shadows cover the whole map
+  const half = Math.max(G.stage.W, G.stage.D) / 2 + 2;
+  const sp = new THREE.Vector3(...def.light.sunPos).normalize().multiplyScalar(half + 20);
+  sun.position.copy(sp);
+  Object.assign(sun.shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: 1, far: half * 2 + 45 });
+  sun.shadow.camera.updateProjectionMatrix();
   document.body.style.background = def.bg;
 }
 
@@ -232,19 +239,37 @@ function buildLogo() {
 const STAR = '<svg viewBox="0 0 24 24"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z"/></svg>';
 function stars(n, cls = '') { let s = ''; for (let i = 0; i < 3; i++) s += STAR.replace('<svg', `<svg class="${i < n ? 'on' : ''} ${cls}"`); return s; }
 function renderStages() {
-  const list = $('stageList'); list.innerHTML = '';
+  const list = $('stageList'); const keep = list.scrollLeft; list.innerHTML = '';
   let total = 0;
   STAGES.forEach((s, i) => {
     const hs = save.stars['hide:' + s.id] || 0, ss = save.stars['seek:' + s.id] || 0; total += hs + ss;
     const b = document.createElement('button'); b.className = 'stage' + (i === G.stageIdx ? ' sel' : '');
     b.innerHTML = `<span class="sw">${s.swatch.map(c => `<i style="background:${c}"></i>`).join('')}</span>
-      <b>${s.name}</b><small>${s.blurb}</small>
+      <b>${s.name}${s.big ? '<em class="big">Big</em>' : ''}</b><small>${s.blurb}</small>
       <span class="st" title="Hide stars ${hs}/3, Seek stars ${ss}/3"><i class="dot hide"></i>${stars(hs)}<i class="dot seek"></i>${stars(ss)}<em class="lvl ${s.level}">${s.level}</em></span>`;
     b.addEventListener('click', () => { sound.init(); sound.play('click'); if (G.stageIdx !== i) { loadStage(i); setupShowcase(); } renderStages(); });
     list.appendChild(b);
   });
   $('starTotal').textContent = total;
+  $('starTotal').nextElementSibling.textContent = '/' + STAGES.length * 6;
+  list.scrollLeft = keep;
+  const sel = list.children[G.stageIdx];
+  if (sel) { const l = sel.offsetLeft - list.offsetLeft, r = l + sel.offsetWidth; if (l < list.scrollLeft) list.scrollLeft = l; else if (r > list.scrollLeft + list.clientWidth) list.scrollLeft = r - list.clientWidth; }
+  stageEdges();
 }
+// the room list scrolls sideways: arrows, mouse wheel and a fade show there is more
+function stageEdges() {
+  const L = $('stageList'); const max = L.scrollWidth - L.clientWidth;
+  L.classList.toggle('more-r', L.scrollLeft < max - 4); L.classList.toggle('more-l', L.scrollLeft > 4);
+  $('stPrev').disabled = L.scrollLeft <= 4; $('stNext').disabled = L.scrollLeft >= max - 4;
+}
+$('stageList').addEventListener('scroll', stageEdges, { passive: true });
+$('stageList').addEventListener('wheel', (e) => {
+  const L = e.currentTarget; if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || L.scrollWidth <= L.clientWidth) return;
+  e.preventDefault(); L.scrollBy({ left: e.deltaY, behavior: 'smooth' });
+}, { passive: false });
+for (const [id, dir] of [['stPrev', -1], ['stNext', 1]]) $(id).addEventListener('click', () => { sound.init(); sound.play('click'); const L = $('stageList'); L.scrollBy({ left: dir * L.clientWidth * 0.9, behavior: 'smooth' }); });
+addEventListener('resize', () => stageEdges());
 
 function setupShowcase() {
   clearEntities();
@@ -252,10 +277,10 @@ function setupShowcase() {
   const c = new Figure({ name: 'Showcase' });
   c.root.position.set(st.def.spawn.x, 0, st.def.spawn.z);
   c.root.rotation.y = 0.5; c.root.scale.setScalar(1.2);
-  c.setPose('cheer');
+  c.setPose('cheer'); c.setHat(save.hat);
   scene.add(c.root); G.showcase = c;
   const s = new Seeker({ controlled: true });
-  s.pos.set(st.def.spawn.x - 2.2, 0, st.def.spawn.z - 1.6); s.yaw = 0.6; s.setEye('calm'); s.cone.visible = false;
+  s.pos.set(st.def.spawn.x - 2.2, 0, st.def.spawn.z - 1.6); s.yaw = 0.6; s.setEye('calm'); s.cone.visible = false; s.setSkin(save.robot);
   scene.add(s.root); G.menuSeeker = s;
   menuPattern = 0; menuT = 0;
   paintShowcase();
@@ -286,6 +311,7 @@ function showMenu() {
   setupShowcase();
   renderStages();
   show('menu');
+  renderCoins(); setTimeout(maybeAskName, 400);
   input.allowMove = false;
   cam.yaw = 0.35; cam.pitch = 0.3; cam.want = cam.dist = 5.2;
   sound.music('menu');
@@ -319,20 +345,26 @@ function updateMenu(dt) {
   focus.addScaledVector(right, -ndc * half);
   cam.smooth.copy(focus);
   _d.set(Math.sin(cam.yaw) * Math.cos(cam.pitch), Math.sin(cam.pitch), Math.cos(cam.yaw) * Math.cos(cam.pitch));
-  camera.position.copy(focus).addScaledVector(_d, dist);
+  const from = c.root.position.clone().add(new THREE.Vector3(0, 0.9, 0));
+  const hit = G.stage.rayDistance(from, _d, dist + 0.5);
+  const dd = Math.min(dist, Math.max(1.6, hit - 0.4));
+  camera.position.copy(focus).addScaledVector(_d, dd);
   camera.lookAt(focus);
 }
 
 // ---------------------------------------------------------------- start a round
 function startRound(mode) {
+  for (const id of ['nameM', 'boardM', 'shopM']) show(id, false);
   sound.init();
   G.mode = mode; G.paused = false;
   show('menu', false); show('results', false); show('pause', false);
   clearEntities();
-  const st = G.stage; const def = st.def; const D = DIFF[G.stageIdx];
+  const st = G.stage; const def = st.def; const D = { ...def.diff };
+  if (hasUp('time')) D.hide += 10;
   G.diff = D; G.rand = rng((Date.now() ^ (G.stageIdx * 7919)) & 0xffffff);
   G.stats = { maxSusp: 0, camoAtSeek: 0, seekSurvived: 0, misses: 0, found: 0, botsCaught: 0 };
-  G.undo = []; G.snaps = 2; G.painting = false; G.tool = 'brush';
+  G.undo = []; G.snaps = hasUp('snap') ? 3 : 2; G.painting = false; G.tool = 'brush';
+  const hatKeys = Object.keys(HATS);
   let uid = 1;
   const spawn = def.spawn; const dock = def.dock;
 
@@ -340,6 +372,7 @@ function startRound(mode) {
     const p = new Figure({ name: 'You', isPlayer: true });
     p.uid = uid++; p.root.position.set(spawn.x, 0, spawn.z); p.root.rotation.y = Math.PI;
     p.vel = new THREE.Vector3(); p.onGround = true; p.lastMove = 0;
+    p.setHat(save.hat); p.quietFeet = hasUp('quiet');
     scene.add(p.root); G.player = p; G.hiders = [p];
     const names = shuffle(BOT_NAMES.slice());
     const spots = st.pickSpots(D.bots, G.rand, [{ x: spawn.x, z: spawn.z }]);
@@ -347,13 +380,15 @@ function startRound(mode) {
       const q = D.botQ[0] + (D.botQ[1] - D.botQ[0]) * G.rand();
       const b = new BotHider({ name: names[i], seed: i + 1, quality: q, stage: st, spot });
       b.cham.uid = uid++;
-      const from = { x: spawn.x + (i - (spots.length - 1) / 2) * 1.7, z: spawn.z - 2.4 - (i % 2) * 0.7 };
-      b.planRoute(from); b.cham.root.rotation.y = Math.PI;
+      if (G.rand() < 0.45) b.cham.setHat(hatKeys[Math.floor(G.rand() * hatKeys.length)]);
+      const nn = st.nearestNode(spawn.x + (i - (spots.length - 1) / 2) * 1.7, spawn.z - 2.4 - (i % 2) * 0.7);
+      b.planRoute(nn ? { x: nn.x, z: nn.z } : { x: spawn.x, z: spawn.z }); b.cham.root.rotation.y = Math.PI;
       scene.add(b.root); G.bots.push(b); G.hiders.push(b.cham);
     });
     for (let i = 0; i < D.seekers; i++) {
       const s = new Seeker({ skill: D.skill, name: 'Seeker ' + (i + 1) });
-      s.pos.set(dock.x + (i - (D.seekers - 1) / 2) * 1.5, 0, dock.z); s.yaw = Math.PI; s.setEye('off');
+      const sn = st.nearestNode(dock.x + (i - (D.seekers - 1) / 2) * 1.3, dock.z) || dock;
+      s.pos.set(sn.x, 0, sn.z); s.yaw = Math.PI; s.setEye('off');
       scene.add(s.root); G.seekers.push(s); vision.hideList.push(s.root);
     }
     G.state = 'intro'; G.phaseT = 2.6; G.introT = 0;
@@ -363,7 +398,8 @@ function startRound(mode) {
     sound.music('hide'); sound.play('whoosh');
   } else {
     const r = new Seeker({ controlled: true, name: 'You' });
-    r.pos.set(dock.x, 0, dock.z - 2.2); r.yaw = Math.PI; r.setEye('calm');
+    const rn = st.nearestNode(dock.x, dock.z - 2.2) || dock;
+    r.pos.set(rn.x, 0, rn.z); r.yaw = Math.PI; r.setEye('calm'); r.setSkin(save.robot);
     scene.add(r.root); G.robot = r;
     const names = shuffle(BOT_NAMES.slice());
     const spots = st.pickSpots(D.seekBots, G.rand, [{ x: dock.x, z: dock.z }]);
@@ -371,6 +407,7 @@ function startRound(mode) {
       const q = D.seekQ[0] + (D.seekQ[1] - D.seekQ[0]) * G.rand();
       const b = new BotHider({ name: names[i], seed: i + 1, quality: q, stage: st, spot });
       b.cham.uid = uid++; b.state = 'pending';
+      if (G.rand() < 0.45) b.cham.setHat(hatKeys[Math.floor(G.rand() * hatKeys.length)]);
       scene.add(b.root); G.bots.push(b); G.hiders.push(b.cham);
       b.settle();
     });
@@ -456,7 +493,7 @@ function enterPaint() {
   cam.want = 2.5; cam.min = 1.1;
   renderPoses(); renderColors(); setTool(G.tool);
   sound.play('pop');
-  tip('paint', isTouch ? 'Pick the dropper and tap the room to grab a color, then brush it on. Drag away from yourself to turn the camera.' : 'Pick the dropper and click the room to grab a color, then brush it on. Drag away from yourself to turn the camera.', 8);
+  tip('paint', isTouch ? 'Tap Picker, then tap the room to copy its color. Brush it on. Drag away from yourself to turn the camera.' : 'Click Picker, then click the room to copy its color. Brush it on. Drag away from yourself to turn the camera.', 8);
 }
 function exitPaint(silent = false) {
   if (!G.painting) return;
@@ -609,7 +646,7 @@ function updateRobot(dt) {
   const acc = 1 - Math.exp(-dt * 10);
   r.vel.x += (_move.x * 4.4 - r.vel.x) * acc; r.vel.z += (_move.z * 4.4 - r.vel.z) * acc;
   r.pos.x += r.vel.x * dt; r.pos.z += r.vel.z * dt;
-  G.stage.resolve(r.pos, 0.48, 1.8, 0.62);
+  G.stage.resolve(r.pos, 0.48 * SEEKER_SCALE, 1.8 * SEEKER_SCALE, 0.62);
   if (_move.lengthSq() > 0.01) r.turnTo(Math.atan2(_move.x, _move.z), dt, 9);
   r.pitch = clamp(r.vel.length() * 0.04, 0, 0.18);
   r.animate(dt);
@@ -647,7 +684,7 @@ function found(bot, point) {
 let scanCool = 0;
 function scan() {
   if (G.mode !== 'seek' || G.state !== 'seek' || scanCool > 0 || !G.robot) return;
-  scanCool = 14;
+  scanCool = hasUp('scan') ? 8 : 14;
   const p = G.robot.pos.clone();
   fx.ring(p, '#5ff2ff', 6.5, 1.1); sound.play('scan');
   setTimeout(() => {
@@ -723,6 +760,17 @@ function endRound(win) {
     if (f < total) for (const b of G.bots) if (!b.cham.caught) b.reveal = true;
   }
   if (n > (save.stars[key] || 0)) { save.stars[key] = n; persist(); }
+  // coins
+  let coins = 10 + n * 10;
+  if (G.mode === 'hide') coins += (!G.player.caught ? 30 : 0) + Math.floor(S.seekSurvived / 4);
+  else coins += S.found * 6 + (S.found === G.bots.length ? 20 : 0);
+  if (st.big) coins = Math.round(coins * 1.3);
+  coins = Math.min(200, coins);
+  save.coins += coins; persist(); renderCoins();
+  $('resCoins').innerHTML = `<span class="coin"></span>+${coins} coins`;
+  $('resRank').textContent = '';
+  const won = G.mode === 'hide' ? !G.player.caught : S.found === G.bots.length;
+  submitRound(G.mode, won, coins, S.found).then(rank => { if (rank && G.state === 'end') $('resRank').textContent = `${online.me ? online.me.name : 'You'}, you're #${rank} on the coins leaderboard!`; });
   $('resStars').innerHTML = stars(n);
   $('resStats').innerHTML = list.map(([a, b]) => `<li><span>${a}</span><b>${b}</b></li>`).join('');
   $('btnNext').style.display = G.stageIdx < STAGES.length - 1 ? '' : 'none';
@@ -744,7 +792,7 @@ function update(dt) {
   fx.update(dt);
   if (tipTimer > 0) { tipTimer -= dt; if (tipTimer <= 0) $('tip').classList.remove('show'); }
   if (scanCool > 0) scanCool = Math.max(0, scanCool - dt);
-  $('scanCool').style.transform = `scaleY(${scanCool / 14})`;
+  $('scanCool').style.transform = `scaleY(${scanCool / (hasUp('scan') ? 8 : 14)})`;
 
   switch (G.state) {
     case 'menu': updateMenu(dt); return;
@@ -759,7 +807,7 @@ function update(dt) {
 }
 
 function playerFocus() {
-  if (G.robot) return G.robot.pos.clone().add(new THREE.Vector3(0, 1.95, 0));
+  if (G.robot) return G.robot.pos.clone().add(new THREE.Vector3(0, 1.95 * SEEKER_SCALE, 0));
   const p = G.player; const h = p.height;
   return p.root.position.clone().add(new THREE.Vector3(0, G.painting ? h * 0.5 : Math.max(0.55, h * 0.75), 0));
 }
@@ -949,10 +997,125 @@ bind('btnHow', () => { sound.play('click'); show('how'); });
 bind('btnSettings', () => { sound.play('click'); syncToggles(); show('settings'); });
 document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => { sound.play('click'); b.closest('.screen').classList.remove('show'); }));
 document.querySelectorAll('.tool[data-tool]').forEach(b => b.addEventListener('click', () => { sound.play('click'); setTool(b.dataset.tool); }));
-document.querySelectorAll('#sizes button').forEach(b => b.addEventListener('click', () => {
-  G.brush = parseFloat(b.dataset.size); sound.play('click');
-  document.querySelectorAll('#sizes button').forEach(x => x.classList.toggle('sel', x === b));
-}));
+// brush size slider (the Huge brush power-up adds one more step)
+const BRUSH = [0.03, 0.05, 0.08, 0.12, 0.18, 0.28];
+function setBrush(i) { G.brush = BRUSH[i]; $('sizeDot').style.setProperty('--d', (6 + i * 4) + 'px'); }
+function updateBrushRange() { const el = $('brushSize'); el.max = hasUp('xl') ? 5 : 4; if (+el.value > +el.max) el.value = el.max; setBrush(+el.value); }
+$('brushSize').addEventListener('input', (e) => { setBrush(+e.target.value); sound.play('click'); });
+
+// ---------------------------------------------------------------- coins, names, leaderboard, shop
+const esc = (t) => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const VB = '<svg class="vb" viewBox="0 0 24 24" aria-label="Verified"><path d="M12 2l2.4 1.8 3-.2.9 2.9 2.5 1.7-1 2.8 1 2.8-2.5 1.7-.9 2.9-3-.2L12 22l-2.4-1.8-3 .2-.9-2.9-2.5-1.7 1-2.8-1-2.8 2.5-1.7.9-2.9 3 .2z" fill="#3e86f5"/><path d="M8 12.2l2.6 2.6L16.2 9" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function renderCoins() { $('coinCount').textContent = save.coins.toLocaleString(); $('shopCoins').textContent = save.coins.toLocaleString(); }
+function refreshName() {
+  const me = online.me;
+  $('pName').textContent = me ? me.name : online.joinFailed ? 'Offline' : 'Joining';
+  $('pAv').textContent = (me ? me.name : 'P').trim().charAt(0).toUpperCase();
+  $('pVer').classList.toggle('hidden', !(me && me.verified));
+  $('btnBoard').style.display = online.boardOk ? '' : 'none';
+}
+const anyModal = () => ['nameM', 'boardM', 'shopM', 'how', 'settings'].some(id => $(id).classList.contains('show'));
+function maybeAskName() {
+  if (online.me && isDefaultName(online.me.name) && !save.namePrompted && G.state === 'menu' && !anyModal()) { save.namePrompted = true; persist(); openName(true); }
+}
+onOnline(() => { refreshName(); maybeAskName(); });
+function openName(first) {
+  show('nameM');
+  $('nameH').textContent = first ? 'Pick your name!' : 'Your name';
+  const i = $('nameIn'); i.value = online.me && !(first && isDefaultName(online.me.name)) ? online.me.name : '';
+  $('nameMsg').textContent = '';
+  if (!isTouch) setTimeout(() => { i.focus(); i.select(); }, 60);
+  ensureJoined();
+}
+async function saveName() {
+  const inp = $('nameIn'), msg = $('nameMsg'), go = $('nameGo'); const v = cleanName(inp.value);
+  const fail = (k) => { msg.textContent = NAME_MSG[k] || NAME_MSG.auth; msg.style.color = '#d6304f'; sound.play('miss'); };
+  if (go.disabled) return;
+  if (online.me && v === online.me.name) { show('nameM', false); return; }
+  const err = nameError(v); if (err) return fail(err);
+  go.disabled = true; msg.textContent = 'Checking'; msg.style.color = '';
+  const r = await rename(v);
+  go.disabled = false;
+  if (!r.ok) return fail(r.error);
+  sound.play('found'); msg.textContent = 'Saved! You are ' + r.name + ' now.'; msg.style.color = '#1c9a49';
+  setTimeout(() => show('nameM', false), 900);
+}
+
+let lbTab = 'coins', lbReq = 0;
+const LB_TABS = [['coins', 'Coins earned'], ['hide', 'Hide wins'], ['seek', 'Seek wins']];
+function openBoard() { show('boardM'); renderBoardTabs(); fillBoard(); }
+function renderBoardTabs() { $('lbTabs').innerHTML = LB_TABS.map(([k, n]) => `<button data-t="${k}" class="${k === lbTab ? 'on' : ''}">${n}</button>`).join(''); }
+$('lbTabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; lbTab = b.dataset.t; sound.play('click'); renderBoardTabs(); fillBoard(); });
+async function fillBoard() {
+  const L = $('lbList'), M = $('lbMe'); const req = ++lbReq; const tab = lbTab;
+  L.innerHTML = '<li class="lbm">Loading</li>'; M.textContent = '';
+  const r = await loadBoard(tab);
+  if (req !== lbReq) return;
+  if (!r) { L.innerHTML = `<li class="lbm">${NAME_MSG.net}</li>`; return; }
+  const rows = r.rows || []; const mine = (x) => online.me && x.id === online.me.id;
+  const val = (v) => tab === 'coins' ? Number(v).toLocaleString() + ' coins' : Number(v).toLocaleString() + (Number(v) === 1 ? ' win' : ' wins');
+  L.innerHTML = rows.length ? rows.map(x => `<li class="${mine(x) ? 'me' : ''}"><b>${x.rank}</b><span class="nm">${esc(x.name)}${x.verified ? VB : ''}</span><span class="v">${val(x.value)}</span></li>`).join('')
+    : '<li class="lbm">Nobody is here yet. Play a round to be the first!</li>';
+  if (online.me && r.me && r.me.rank) M.textContent = `You are #${r.me.rank} out of ${Number(r.total).toLocaleString()}`;
+  else M.textContent = tab === 'coins' ? 'Finish a round to get on this board!' : tab === 'hide' ? 'Survive a Hide round to get on this board!' : 'Find every hider in Seek to get on this board!';
+}
+
+let shopTab = 'hats';
+const SHOP_TABS = [['hats', 'Hats'], ['robots', 'Robot colors'], ['power', 'Power-ups']];
+function openShop() { show('shopM'); renderShop(); }
+function renderShop() {
+  renderCoins();
+  $('shopTabs').innerHTML = SHOP_TABS.map(([k, n]) => `<button data-t="${k}" class="${k === shopTab ? 'on' : ''}">${n}</button>`).join('');
+  const th = shopThumbs();
+  const buy = (price, id) => `<button data-buy="${id}" ${save.coins < price ? 'disabled' : ''}><span class="coin"></span>${price}</button>`;
+  let html = '', note = '';
+  if (shopTab === 'hats') {
+    note = 'Hats can be painted like the rest of you, so they never give you away.';
+    if (save.hat) html += '<div class="item"><div class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="7"/></svg></div><b>No hat</b><small>Go bare-headed</small><button class="own" data-hat="">Take off</button></div>';
+    for (const [k, h] of Object.entries(HATS)) {
+      const own = save.owned.hats.includes(k), on = save.hat === k;
+      html += `<div class="item${on ? ' eq' : ''}"><img src="${th.hats[k] || ''}" alt=""><b>${h.label}</b>${own ? `<button class="${on ? 'on' : 'own'}" data-hat="${k}">${on ? 'Wearing' : 'Wear'}</button>` : buy(h.price, 'hat:' + k)}</div>`;
+    }
+  } else if (shopTab === 'robots') {
+    note = 'Your robot color in Seek mode.';
+    for (const [k, sk] of Object.entries(SKINS)) {
+      const own = save.owned.skins.includes(k), on = save.robot === k;
+      html += `<div class="item${on ? ' eq' : ''}"><img src="${th.skins[k] || ''}" alt=""><b>${sk.label}</b>${own ? `<button class="${on ? 'on' : 'own'}" data-skin="${k}">${on ? 'Using' : 'Use'}</button>` : buy(sk.price, 'skin:' + k)}</div>`;
+    }
+  } else {
+    note = 'Power-ups last forever once you buy them.';
+    for (const [k, u] of Object.entries(POWERUPS)) {
+      html += `<div class="item"><div class="ic">${u.icon}</div><b>${u.label}</b><small>${u.desc}</small>${hasUp(k) ? '<button class="on" disabled>Owned</button>' : buy(u.price, 'up:' + k)}</div>`;
+    }
+  }
+  $('shopNote').textContent = note; $('shopGrid').innerHTML = html;
+}
+$('shopTabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; shopTab = b.dataset.t; sound.play('click'); renderShop(); });
+$('shopGrid').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b || b.disabled) return;
+  if (b.dataset.buy) {
+    const [kind, k] = b.dataset.buy.split(':');
+    const price = kind === 'hat' ? HATS[k].price : kind === 'skin' ? SKINS[k].price : POWERUPS[k].price;
+    if (save.coins < price) return;
+    save.coins -= price;
+    if (kind === 'hat') { save.owned.hats.push(k); save.hat = k; }
+    else if (kind === 'skin') { save.owned.skins.push(k); save.robot = k; }
+    else save.owned.up.push(k);
+    persist(); sound.play('win'); applyLook(); renderShop(); return;
+  }
+  if (b.dataset.hat !== undefined) { save.hat = b.dataset.hat || null; persist(); sound.play('pose'); applyLook(); renderShop(); }
+  if (b.dataset.skin) { save.robot = b.dataset.skin; persist(); sound.play('pose'); applyLook(); renderShop(); }
+});
+function applyLook() {
+  if (G.showcase) { G.showcase.setHat(save.hat); paintShowcase(); }
+  if (G.menuSeeker) G.menuSeeker.setSkin(save.robot);
+  updateBrushRange();
+}
+bind('nameChip', () => { sound.play('click'); openName(false); });
+bind('btnBoard', () => { sound.play('click'); openBoard(); });
+bind('btnShop', () => { sound.play('click'); openShop(); });
+bind('nameGo', () => saveName());
+$('nameIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveName(); });
 $('colorInput').addEventListener('input', (e) => { setColor(hexToRgb(e.target.value)); if (G.tool === 'dropper') setTool('brush'); });
 function syncToggles() {
   document.querySelectorAll('.toggle').forEach(t => t.classList.toggle('on', !!save[t.dataset.toggle]));
@@ -1009,6 +1172,9 @@ G.enterPaint = enterPaint; G.snap = snap; G.cyclePose = cyclePose; G.beginSeekPh
 buildLogo();
 setColor(G.color, false);
 applyQuality();
+renderCoins(); refreshName(); updateBrushRange();
+// test runs (?manual) talk to a pretend server, so they never create real players
+syncMe(); probeBoard();
 const boot = () => {
   loadStage(0);
   showMenu();
